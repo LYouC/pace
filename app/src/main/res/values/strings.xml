@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">pace</string>
+    <string name="today_title">今日任务</string>
+    <string name="today_empty">给今天一个开始</string>
+</resources>
