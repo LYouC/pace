@@ -23,7 +23,7 @@ Room 本地工作区                   模型传输与凭据存储
 | `feature.settings`／共享设计组件 | 应用主题、偏好、模型公开配置和状态，主题和配置各走其接口 | `style.css`、`portrait.css`、`ModelSettings.vue` |
 | `feature.chat` | 当前会话、历史和草稿，订阅运行快照，传递发送／取消／卡片决定 | `AgentLauncher.vue`、`AgentSheet.vue`、`ChatPanel.vue`、`ChatHistory.vue` |
 | `domain` | 定义模型、封闭命令集、错误类型和纯业务计算。接受 `Clock` 与 `ZoneId` 或已固定本轮的 `LocalDate` | `domain/model.ts`、`operations.ts`、`recurrence.ts`、`progress.ts`、`conversations.ts` |
-| `data.workspace` | 订阅一致的工作区投影；读改写事务；校验业务版本和日期；迁移及索引 | `persistence/storage.ts`、`renderer/stores/workspace.ts` |
+| `data.workspace` | 订阅一致的工作区投影；读改写事务；校验业务版本和日期；维护表与索引 | `persistence/storage.ts`、`renderer/stores/workspace.ts` |
 | `agent` | 上下文、工具、协议、单轮生成、预演和最终提交，应用层复用领域命令；支持假传输 | `agent/context.ts`、`capacity.ts`、`runtime.ts`、`turn.ts`、`prompt.ts` |
 | `data.model` | 读写公开配置和凭据；构建受控客户端，将网络异常映射到可恢复或不可恢复错误 | `agent/config.ts`、宿主装配 |
 
@@ -57,4 +57,4 @@ Room 本地工作区                   模型传输与凭据存储
 1. 可持久化日期用 `LocalDate`，显示时来自当前设备时区；历史事件用 `Instant`，另保留已记录的应做日与勾选日。每次读取／写入前确认本地日期。启动、回到前台、时区／系统日期变化和前台跨午夜时刷新当天投影；按需更新，保持幂等。测试注入 `Clock`，覆盖月末、年末、闰日和夏令时换算。
 2. 批量编辑、父子完成、轮次结算、移期和整卡都需要事务。界面普通命令检查版本；过期时刷新并提示重试，保留草稿。卡片读最新快照，用卡片状态、原安排、任务版本、轮次和后代范围判断；其他无关修改不必让普通计划卡全部失效。
 3. Agent 用户消息先保留；助手回复、接受的动作、记忆与新方案一次提交。提交前核对预演日期和影响本轮的快照。用 `runId` 派生稳定消息 ID 或单独唯一运行键，区分请求已经提交和真正重试。仍在进行的请求绑定会话，收起界面或旋转应能恢复观察。进程结束后的恢复以已持久化内容和显式重试为基础。
-4. Android 项目以自己的 Room schema 起步，正式版为已部署版本提供迁移及升级测试，避免丢失个人数据。模型配置损坏只阻断模型调用，保留手动工作台。Key 不进入 Room、对话上下文、可导出日志或调试截图；处理备份规则时考虑本地工作区和凭据的不同恢复策略。[Android Keystore](https://developer.android.com/privacy-and-security/keystore)
+4. Android 开发期以当前 Room 表结构建立空工作区，旧开发库无迁移入口。模型配置存于应用私有偏好，配置异常时手动工作台仍可使用。API Key 用 Android Keystore 保护的密钥加密，模型凭据文件排除在云备份和设备传输之外。[Android Keystore](https://developer.android.com/privacy-and-security/keystore)

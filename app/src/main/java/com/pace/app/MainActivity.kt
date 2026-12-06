@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -15,12 +16,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val container = (application as PaceApplication).container
+        val pace = application as PaceApplication
         val todayFactory = viewModelFactory {
-            initializer { TodayViewModel(container.workspace, container.calendar) }
+            initializer { TodayViewModel(pace.workspace, pace.calendar) }
         }
         setContent {
-            WorkspaceScreen(viewModel(factory = todayFactory))
+            WorkspaceScreen(
+                viewModel(factory = todayFactory), pace.workbench, pace.agent, pace.modelSettings, pace.deviceTimeChanges,
+            ) { dark ->
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
         }
     }
 }

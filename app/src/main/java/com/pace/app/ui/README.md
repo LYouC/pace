@@ -1,10 +1,14 @@
 # UI
 
-将工作区投影渲染成原生 Compose 界面，按 Activity 生命周期订阅状态。业务规则通过领域和数据接口获得。
+页面与视觉以 AGENTS.md 所列交接文档和原型截图为准。界面通过 ViewModel 订阅工作区并提交操作。
 
 | 文件 | 职责 |
 | --- | --- |
-| [TodayViewModel.kt](TodayViewModel.kt) | 将工作区快照与本地日期映射为 `TodayUiState` |
-| [WorkspaceScreen.kt](WorkspaceScreen.kt) | `WorkspaceScreen` 由 Activity 调用，含主题基础色、空态和两组静态预览 |
+| [WorkspaceScreen.kt](WorkspaceScreen.kt) 和 [PaceTheme.kt](PaceTheme.kt) | 主导航、详情返回、模型设置入口、Agent 悬浮球和主题 |
+| [TodayViewModel.kt](TodayViewModel.kt) 和 [SkipTodayActions.kt](SkipTodayActions.kt) | 工作区投影、列表命令、跳过及限时撤销 |
+| [TaskPages.kt](TaskPages.kt) 和 [TodayDrag.kt](TodayDrag.kt) | 今日分区、总表筛选、分支卡片、进度和跨区拖动 |
+| [DetailPages.kt](DetailPages.kt) 和 [TaskDetailControls.kt](TaskDetailControls.kt) | 紧凑任务表单、日期、设置和数据说明 |
+| [TaskDetailDraft.kt](TaskDetailDraft.kt) 和 [ModelSettingsViewModel.kt](ModelSettingsViewModel.kt) | 写入回执、转屏恢复和任务草稿合并 |
+| [AgentSheet.kt](AgentSheet.kt) | 对话抽屉、草稿、历史、上下文和调整卡 |
 
-Repository 快照和领域日期进入 ViewModel，Compose 渲染状态。预览用固定日期及虚构内容。完整导航、主题持久化和跨午夜刷新按 [实施计划](../../../../../../../../PLAN.md) 开发。
+返回列表时恢复筛选和原任务位置。表单校验错误就近显示，写入失败保留草稿。跨区拖动与菜单共用命令。进度、逾期与轮次提供完整读屏信息。应用内数据说明涵盖本机存储、共享内容及删除入口。

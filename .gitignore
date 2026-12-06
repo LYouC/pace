@@ -3,4 +3,9 @@
 .kotlin/
 **/build/
 local.properties
+/.pace-avd/
+*.jks
+*.keystore
+*.p12
+*.pfx
 *.iml

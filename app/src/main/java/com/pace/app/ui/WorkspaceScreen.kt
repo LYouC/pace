@@ -1,83 +1,497 @@
 package com.pace.app.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Card
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.pace.app.R
+import com.pace.app.agent.AgentCoordinator
+import com.pace.app.data.DetailAction
+import com.pace.app.data.DetailActionResult
+import com.pace.app.data.ThemeMode
+import com.pace.app.data.Energy
+import com.pace.app.data.ModelSettingsStore
+import com.pace.app.data.SkipTodayResult
+import com.pace.app.data.WorkbenchPreferences
+import com.pace.app.domain.Task
+import com.pace.app.domain.TaskDeletionRequest
+import com.pace.app.domain.RepeatAction
+import com.pace.app.domain.TaskEdit
+import com.pace.app.domain.TaskError
+import com.pace.app.domain.TaskReference
+import com.pace.app.domain.TaskResult
+import com.pace.app.domain.TodayAction
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import java.time.ZoneId
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
-private val lightColors = lightColorScheme(
-    background = Color(0xFFF9F6EF),
-    onBackground = Color(0xFF233029),
-    surfaceVariant = Color(0xFFE1EAD7),
-    onSurfaceVariant = Color(0xFF233029),
-)
+private enum class MainPage(val route: String, val title: String, val icon: ImageVector) {
+    Today("today", "今日任务", Icons.Outlined.DateRange),
+    Tasks("tasks", "所有任务", Icons.AutoMirrored.Outlined.List),
+    Settings("settings", "设置", Icons.Outlined.Settings),
+}
 
-private val darkColors = darkColorScheme(
-    background = Color(0xFF191F1A),
-    onBackground = Color(0xFFEBEFE4),
-    surfaceVariant = Color(0xFF303F2E),
-    onSurfaceVariant = Color(0xFFEBEFE4),
-)
+private const val NewTask = "new-task"
+private const val TaskDetails = "task/{id}"
+private const val TaskDraftVersion = "task-draft-version"
 
-@Composable
-internal fun WorkspaceScreen(model: TodayViewModel) {
-    val state by model.uiState.collectAsStateWithLifecycle()
-    WorkspaceContent(state)
+private class SkipUndoFeedback(
+    override val message: String,
+    val receipt: SkipFeedback.Skipped,
+    val undo: () -> Unit,
+) : SnackbarVisuals {
+    override val actionLabel = "撤销"
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Indefinite
 }
 
 @Composable
-private fun WorkspaceContent(state: TodayUiState) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColors else lightColors) {
-        Scaffold { insets ->
-            Box(
-                modifier = Modifier.fillMaxSize().padding(insets),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Column(
-                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.today_title),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                    Text(
-                        text = state.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (state.taskTitles.isEmpty()) {
-                        Text(stringResource(R.string.today_empty))
-                    }
-                    for (title in state.taskTitles) {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Text(title, modifier = Modifier.padding(16.dp))
+private fun WorkspaceSnackbar(data: SnackbarData) {
+    val feedback = data.visuals as? SkipUndoFeedback
+    if (feedback == null) {
+        Snackbar(data)
+        return
+    }
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(data) {
+        val baseTimeout = 10_000L
+        val timeout = accessibility?.calculateRecommendedTimeoutMillis(
+            baseTimeout, containsText = true, containsControls = true,
+        ) ?: baseTimeout
+        delay(checkNotNull(feedback.receipt.remainingTime(timeout)))
+        data.dismiss()
+    }
+    Snackbar(action = {
+        TextButton(
+            onClick = feedback.undo,
+            colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionContentColor),
+        ) { Text(feedback.actionLabel) }
+    }) { Text(feedback.message) }
+}
+
+@Composable
+internal fun WorkspaceScreen(
+    model: TodayViewModel,
+    workbench: WorkbenchPreferences,
+    agent: AgentCoordinator,
+    modelSettings: ModelSettingsStore,
+    deviceTimeChanges: StateFlow<Long>,
+    onDarkChange: (Boolean) -> Unit,
+) {
+    val state by model.uiState.collectAsStateWithLifecycle()
+    val theme by workbench.theme.collectAsStateWithLifecycle()
+    val preference by workbench.preference.collectAsStateWithLifecycle()
+    val energy by workbench.energy.collectAsStateWithLifecycle()
+    RefreshDeviceDate(model, deviceTimeChanges)
+    PaceTheme(theme, onDarkChange) {
+        WorkspaceContent(
+            state, theme, preference, workbench::setTheme, workbench::savePreference,
+            model::editTask, model::setCompleted, model::deleteTasks,
+            energy?.value, workbench::reportEnergy, model::changeToday, model::setProgress, model::changeRepeat,
+            agent, modelSettings, model::applyDetailAction,
+            skipTodayActions = model.skipTodayActions,
+            todayManagement = model.todayManagement, taskListManagement = model.taskListManagement,
+            taskListWrites = model.taskListWrites,
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceContent(
+    state: TodayUiState,
+    theme: ThemeMode,
+    preference: String = "",
+    onThemeChange: (ThemeMode) -> Unit = {},
+    onSavePreference: (String) -> Unit = {},
+    editTask: suspend (TaskEdit) -> TaskResult = { TaskResult.Saved },
+    setCompleted: suspend (TaskReference, Boolean, LocalDate?) -> TaskResult = { _, _, _ -> TaskResult.Saved },
+    deleteTasks: (TaskManagement, List<TaskDeletionRequest>) -> Unit = { _, _ -> },
+    energy: Energy? = null,
+    onEnergyChange: (Energy?) -> Unit = {},
+    changeToday: suspend (TaskReference, LocalDate, TodayAction) -> TaskResult = { _, _, _ -> TaskResult.Saved },
+    setProgress: suspend (TaskReference, Int, LocalDate?) -> TaskResult = { _, _, _ -> TaskResult.Saved },
+    changeRepeat: suspend (TaskReference, LocalDate, RepeatAction) -> TaskResult = { _, _, _ -> TaskResult.Saved },
+    agent: AgentCoordinator? = null,
+    modelSettings: ModelSettingsStore? = null,
+    applyDetailAction: (suspend (TaskReference, DetailAction, LocalDate, LocalDate?, List<TaskReference>?) -> DetailActionResult)? = null,
+    skipTodayActions: SkipTodayActions? = null,
+    todayManagement: TaskManagement = remember { TaskManagement() },
+    taskListManagement: TaskManagement = remember { TaskManagement() },
+    taskListWrites: TaskListWrites? = null,
+) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val currentPage = MainPage.entries.find { it.route == entry?.destination?.route }
+    val leaveTaskManagement: () -> Unit = {
+        todayManagement.clear()
+        taskListManagement.clear()
+    }
+    val taskPage = currentPage == MainPage.Today || currentPage == MainPage.Tasks
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    var showModelSettings by rememberSaveable { mutableStateOf(false) }
+    var restoreLauncher by rememberSaveable { mutableStateOf(false) }
+    val launcherFocus = remember { FocusRequester() }
+    var openedFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedTaskPath by rememberSaveable { mutableStateOf<List<String>>(arrayListOf()) }
+    val restoreTask = openedTaskPath.takeIf { currentPage?.route == openedFrom && !sheetOpen }.orEmpty()
+    val clearTaskFocus = {
+        openedFrom = null
+        openedTaskPath = arrayListOf()
+    }
+    var launcherX by rememberSaveable { mutableFloatStateOf(1f) }
+    var launcherY by rememberSaveable { mutableFloatStateOf(1f) }
+    fun pathToTask(id: String): List<String> = arrayListOf(id).apply {
+        state.plan.tree[id]?.let { addAll(state.plan.tree.ancestorsOf(it).map(Task::id)) }
+    }
+    val openNewTask: () -> Unit = {
+        leaveTaskManagement()
+        nav.navigate(NewTask)
+    }
+    val openTask: (Task) -> Unit = {
+        leaveTaskManagement()
+        if (taskPage) {
+            openedFrom = currentPage?.route
+            openedTaskPath = pathToTask(it.id)
+        }
+        agent?.focusedTaskId = it.id
+        nav.navigate("task/${Uri.encode(it.id)}")
+    }
+    val back: () -> Unit = { nav.popBackStack() }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val writes = taskListWrites ?: remember(scope) { TaskListWrites(scope) }
+    val skips = skipTodayActions ?: remember(scope) { SkipTodayActions(scope) { _, _, _ -> SkipTodayResult() } }
+    val skipLocation = entry?.id?.let { SkipLocation(it, state.date) }
+    LaunchedEffect(skipLocation) { skipLocation?.let(skips::updateLocation) }
+    LaunchedEffect(state.date) { snackbar.currentSnackbarData?.dismiss() }
+    LaunchedEffect(restoreLauncher, taskPage, sheetOpen) {
+        if (restoreLauncher && taskPage && !sheetOpen) {
+            withFrameNanos {}
+            launcherFocus.requestFocus()
+            restoreLauncher = false
+        }
+    }
+    writes.failures.forEach { receipt ->
+        key(receipt) {
+            LaunchedEffect(receipt) {
+                snackbar.showSnackbar(receipt.error.message())
+                writes.acknowledge(receipt)
+            }
+        }
+    }
+    val taskAction: (Task, TodayAction) -> Unit = { task, action ->
+        writes.submit { changeToday(task.reference, state.date, action) }
+    }
+    fun changeProgress(task: Task, progress: Int) {
+        writes.submit {
+            setProgress(task.reference, progress, state.repeating[task.id]?.due)
+        }
+    }
+    fun toggleTask(task: Task, done: Boolean) {
+        writes.submit {
+            setCompleted(task.reference, done, state.repeating[task.id]?.due)
+        }
+    }
+    val deletionOwner = when (currentPage) {
+        MainPage.Today -> todayManagement
+        MainPage.Tasks -> taskListManagement
+        else -> null
+    }
+    val deletionErrors = deletionOwner?.deletionErrors.orEmpty()
+    LaunchedEffect(deletionOwner, deletionErrors) {
+        if (deletionOwner != null && deletionErrors.isNotEmpty()) {
+            val reasons = deletionErrors.distinct().joinToString("。") { it.message() }
+            val message = if (deletionErrors.size == 1) reasons else "${deletionErrors.size} 项删除失败。$reasons"
+            snackbar.showSnackbar(message)
+            if (deletionOwner.deletionErrors == deletionErrors) deletionOwner.clearDeletionErrors()
+        }
+    }
+    val requestSkip: (List<TaskReference>) -> Unit = { tasks ->
+        if (skipLocation != null) skips.skip(skipLocation, tasks)
+    }
+    skips.feedback.forEach { receipt ->
+        key(receipt) {
+            LaunchedEffect(receipt, skipLocation) {
+                if (receipt.location != skipLocation) return@LaunchedEffect
+                when (receipt) {
+                    is SkipFeedback.Skipped -> {
+                        val result = receipt.result
+                        val reasons = result.errors.distinct().joinToString("。") { it.message() }
+                        if (result.applied.isEmpty()) {
+                            if (reasons.isNotEmpty()) snackbar.showSnackbar(reasons)
+                        } else if (receipt.remainingTime() != 0L) {
+                            val message = "已跳过今天的 ${result.removedArrangements} 项安排"
+                            val text = if (reasons.isEmpty()) message else "$message。${result.errors.size} 项未能跳过。$reasons"
+                            val feedback = SkipUndoFeedback(text, receipt) { skips.undo(receipt) }
+                            snackbar.showSnackbar(feedback)
                         }
+                    }
+                    is SkipFeedback.UndoFailed -> {
+                        snackbar.showSnackbar("${receipt.failures} 项跳过操作未能撤销，请检查当前轮次")
+                    }
+                }
+                skips.acknowledge(receipt)
+            }
+        }
+    }
+    val repeatAction: (Task, RepeatAction) -> Unit = { task, action ->
+        if (action == RepeatAction.Skip) {
+            requestSkip(listOf(task.reference))
+        } else {
+            writes.submit { changeRepeat(task.reference, state.date, action) }
+        }
+    }
+
+    Scaffold(snackbarHost = {
+        SnackbarHost(snackbar) { data -> WorkspaceSnackbar(data) }
+    }, bottomBar = {
+        if (currentPage != null) {
+            WorkspaceNavigation(currentPage) { page ->
+                if (currentPage != page) {
+                    leaveTaskManagement()
+                    snackbar.currentSnackbarData?.dismiss()
+                    nav.navigate(page.route) {
+                        popUpTo(MainPage.Today.route) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+        }
+    }) { padding ->
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
+                NavHost(
+                    navController = nav,
+                    startDestination = MainPage.Today.route,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    composable(MainPage.Today.route) {
+                        TodayPage(
+                            state, energy, onEnergyChange, openNewTask, openTask,
+                            { task, done -> toggleTask(task, done) }, { deleteTasks(todayManagement, it) }, taskAction,
+                            { task, progress -> changeProgress(task, progress) }, repeatAction, requestSkip,
+                            todayManagement,
+                            restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Today }.orEmpty(),
+                            onFocusRestored = clearTaskFocus,
+                        )
+                    }
+                    composable(MainPage.Tasks.route) {
+                        TaskListPage(
+                            state, openNewTask, openTask, ::toggleTask, { deleteTasks(taskListManagement, it) }, taskAction,
+                            ::changeProgress, repeatAction, taskListManagement,
+                            restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Tasks }.orEmpty(),
+                            onFocusRestored = clearTaskFocus,
+                        )
+                    }
+                    composable(MainPage.Settings.route) {
+                        SettingsPage(
+                            theme, preference, onThemeChange, onSavePreference,
+                            modifier = Modifier.consumeWindowInsets(padding),
+                        ) {
+                            showModelSettings = true
+                        }
+                    }
+                    composable(NewTask) { destination ->
+                        val returnFromNewTask: () -> Unit = {
+                            if (nav.currentBackStackEntry == destination) back()
+                        }
+                        TaskDetailsPage(
+                            null, emptyList(), returnFromNewTask, openTask, editTask, today = state.date,
+                            modifier = Modifier.consumeWindowInsets(padding),
+                        )
+                    }
+                    composable(TaskDetails, arguments = listOf(navArgument("id") { type = NavType.StringType })) { destination ->
+                        val id = destination.arguments?.getString("id")
+                        val formWrite: TaskFormWriteViewModel = viewModel()
+                        val writeState = formWrite.state
+                        val actionResult = (writeState as? TaskFormWriteState.ActionFinished)?.result
+                        val deleted = actionResult as? DetailActionResult.Deleted
+                        val deleting = (writeState as? TaskFormWriteState.Applying)?.action == DetailAction.Delete
+                        val tree = state.plan.tree
+                        val task = id?.let { tree[it] }
+                        val returnFromDetails: () -> Unit = {
+                            if (nav.currentBackStackEntry == destination) back()
+                        }
+                        LaunchedEffect(deleted, task?.id) {
+                            if (deleted == null || task != null || nav.currentBackStackEntry != destination) return@LaunchedEffect
+                            val previous = nav.previousBackStackEntry
+                            deleted.parentRevision?.let { revision ->
+                                if (previous?.arguments?.getString("id") == revision.before.id) {
+                                    val parentDraft = previous.savedStateHandle
+                                    if (parentDraft.get<Long>(TaskDraftVersion) == revision.before.version) {
+                                        parentDraft[TaskDraftVersion] = revision.after.version
+                                    }
+                                }
+                            }
+                            returnFromDetails()
+                        }
+                        if (deleted != null || (task == null && deleting)) {
+                            DetailHeader("任务详情", returnFromDetails, backEnabled = false)
+                            TaskWriteInProgress("正在删除")
+                        } else if (!state.loaded) {
+                            DetailHeader("任务详情", returnFromDetails)
+                        } else if (task == null) {
+                            MissingTaskPage(returnFromDetails)
+                        } else {
+                            val draft = destination.savedStateHandle
+                            LaunchedEffect(destination) {
+                                if (!draft.contains(TaskDraftVersion)) draft[TaskDraftVersion] = task.version
+                            }
+                            TaskDetailsPage(
+                                task, tree.directSteps(task), returnFromDetails, openTask, editTask, state.date,
+                                modifier = Modifier.consumeWindowInsets(padding),
+                                currentPercent = tree.percent(task),
+                                locked = tree.hasCompletedAncestor(task),
+                                repeat = state.repeating[task.id],
+                                automaticWeight = tree.automaticWeight(task),
+                                inheritedRule = task.parentId?.let { tree.root(task).repeatSchedule?.rule },
+                                history = state.repeatHistory[task.id].orEmpty(),
+                                todayArrangement = state.plan.arrangement(task),
+                                draftVersion = { draft[TaskDraftVersion] ?: task.version },
+                                updateDraftVersion = { version -> draft[TaskDraftVersion] = version },
+                                captureDeletion = tree::deletionRequest,
+                                onAction = applyDetailAction?.let { apply ->
+                                    { reference, action, due, expectedDescendants ->
+                                        apply(reference, action, state.date, due, expectedDescendants)
+                                    }
+                                },
+                                formWrite = formWrite,
+                            )
+                        }
+                    }
+                }
+                if (taskPage) {
+                    AgentLauncher(launcherX, launcherY, { x, y ->
+                        launcherX = x
+                        launcherY = y
+                    }, Modifier.focusRequester(launcherFocus)) { sheetOpen = true }
+                }
+            }
+        }
+    }
+
+    if (taskPage && sheetOpen && agent != null) {
+        AgentSheet(
+            agent = agent,
+            zone = state.zone,
+            onClose = {
+                sheetOpen = false
+                restoreLauncher = true
+            },
+            onModelSettings = {
+                leaveTaskManagement()
+                showModelSettings = true
+            },
+        )
+    }
+    if (showModelSettings && modelSettings != null) {
+        ModelSettingsPage(modelSettings) { showModelSettings = false }
+    }
+}
+
+@Composable
+private fun WorkspaceNavigation(selectedPage: MainPage, onSelect: (MainPage) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tile = RoundedCornerShape(10.dp)
+    Column(Modifier.fillMaxWidth().background(colors.surfaceContainer).navigationBarsPadding()) {
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            MainPage.entries.forEach { page ->
+                val selected = page == selectedPage
+                val tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+                Box(
+                    Modifier.weight(1f).heightIn(min = 52.dp).clip(tile)
+                        .selectable(selected, role = Role.Tab) { onSelect(page) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val tileBackground = if (selected) Modifier.background(colors.primaryContainer, tile) else Modifier
+                    Column(
+                        tileBackground.padding(horizontal = 12.dp, vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(page.icon, null, Modifier.size(20.dp), tint = tint)
+                        Text(page.title, style = MaterialTheme.typography.labelMedium, color = tint,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
@@ -85,14 +499,102 @@ private fun WorkspaceContent(state: TodayUiState) {
     }
 }
 
-@Preview(locale = "zh-rCN", widthDp = 360, showBackground = true)
+internal val pagePadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+
 @Composable
-private fun EmptyWorkspacePreview() {
-    WorkspaceContent(TodayUiState(LocalDate.of(2026, 12, 3), emptyList()))
+private fun AgentLauncher(
+    x: Float,
+    y: Float,
+    onMove: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
+        val width = with(LocalDensity.current) { (maxWidth - 56.dp).toPx().coerceAtLeast(0f) }
+        val height = with(LocalDensity.current) { (maxHeight - 56.dp).toPx().coerceAtLeast(0f) }
+        val xState by rememberUpdatedState(x)
+        val yState by rememberUpdatedState(y)
+        val move by rememberUpdatedState(onMove)
+        FloatingActionButton(
+            onClick = onClick,
+            modifier = modifier
+                .offset { IntOffset((x * width).roundToInt(), (y * height).roundToInt()) }
+                .pointerInput(width, height) {
+                    var currentX = 0f
+                    var currentY = 0f
+                    detectDragGestures(
+                        onDragStart = {
+                            currentX = xState * width
+                            currentY = yState * height
+                        },
+                    ) { change, amount ->
+                        change.consume()
+                        currentX = (currentX + amount.x).coerceIn(0f, width)
+                        currentY = (currentY + amount.y).coerceIn(0f, height)
+                        move(currentX / width.coerceAtLeast(1f), currentY / height.coerceAtLeast(1f))
+                    }
+                },
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = CircleShape,
+        ) {
+            Icon(painterResource(R.drawable.ic_agent), contentDescription = "打开 Agent 对话")
+        }
+    }
 }
 
-@Preview(locale = "zh-rCN", widthDp = 360, showBackground = true)
+internal fun TaskError.message(): String = when (this) {
+    TaskError.Missing -> "找不到该任务"
+    TaskError.Changed -> "任务已更新，请返回后重新打开"
+    TaskError.TitleRequired -> "请输入名称"
+    TaskError.TitleTooLong -> "任务或步骤名称最多 200 个字符"
+    TaskError.InvalidDates -> "预计结束日期不能早于开始日期"
+    TaskError.ParentCompleted -> "请先恢复已完成的上级"
+    TaskError.TooManySteps -> "直接步骤最多 99 个"
+    TaskError.DateChanged -> "本地日期已更改，请刷新后重试"
+    TaskError.ArrangementUnavailable -> "当前任务无法执行该安排操作"
+    TaskError.ArrangementSourceMissing -> "原安排已不存在"
+    TaskError.InvalidProgress -> "请先确认步骤和进度的设置"
+    TaskError.InvalidWeight -> "同组步骤的总权重最多 0.99，每个平均步骤至少分配 0.01"
+    TaskError.RepeatWeekdaysRequired -> "每周重复至少选择一天"
+    TaskError.RepeatUnavailable -> "当前轮次已变化，或这项任务无法执行该操作"
+    TaskError.Storage -> "本机保存失败，请重试"
+}
+
+@Composable
+private fun RefreshDeviceDate(model: TodayViewModel, deviceTimeChanges: StateFlow<Long>) {
+    val timeChange by deviceTimeChanges.collectAsStateWithLifecycle()
+    var resumed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(model) {
+        resumed = true
+        onPauseOrDispose { resumed = false }
+    }
+    LaunchedEffect(model, resumed, timeChange) {
+        if (resumed) {
+            while (true) {
+                delay(model.refreshDate())
+            }
+        }
+    }
+}
+
+@Preview(locale = "zh-rCN", widthDp = 360, heightDp = 720, showBackground = true)
+@Composable
+private fun EmptyWorkspacePreview() {
+    PaceTheme(ThemeMode.Light) {
+        WorkspaceContent(TodayUiState(LocalDate.of(2026, 12, 3), ZoneId.of("Asia/Shanghai"), emptyList()), ThemeMode.Light)
+    }
+}
+
+@Preview(locale = "zh-rCN", widthDp = 320, heightDp = 640, fontScale = 1.5f, showBackground = true)
 @Composable
 private fun SampleWorkspacePreview() {
-    WorkspaceContent(TodayUiState(LocalDate.of(2026, 12, 3), listOf("整理报销发票", "更新项目笔记")))
+    val date = LocalDate.of(2026, 12, 3)
+    val tasks = listOf(
+        Task("invoice", "整理报销发票", expectedEnd = date),
+        Task("notes", "更新项目笔记", expectedStart = date.minusDays(1), expectedEnd = date.plusDays(1)),
+    )
+    PaceTheme(ThemeMode.Dark) {
+        WorkspaceContent(TodayUiState(date, ZoneId.of("Asia/Shanghai"), tasks), ThemeMode.Dark)
+    }
 }
