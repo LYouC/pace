@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -71,7 +72,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -300,6 +303,7 @@ internal fun TaskDetailsPage(
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var nextFocus by remember { mutableStateOf<Int?>(null) }
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     BackHandler(enabled = saving) {}
     fun revealField(requester: BringIntoViewRequester) {
@@ -385,7 +389,7 @@ internal fun TaskDetailsPage(
             }
         }
     }
-    Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+    Column(modifier.fillMaxSize().imePadding()) {
         DetailHeader(title, onBack, backEnabled = !saving, compact = true) {
             if (task?.repeatSchedule != null && repeat != null && onAction != null) key(today, repeat.due) {
                 var actionMenu by remember { mutableStateOf(false) }
@@ -408,7 +412,8 @@ internal fun TaskDetailsPage(
             }
         }
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             val branchColor = MaterialTheme.colorScheme.outlineVariant
             DetailLine(icon = { DetailIcon(Icons.Outlined.Edit) }) {
@@ -425,12 +430,14 @@ internal fun TaskDetailsPage(
                 )
             }
             steps.forEach { step ->
-                Column(Modifier.detailBranch(branchColor).padding(start = 32.dp)) {
-                    DetailLine(Modifier.clickable(enabled = !saving, role = Role.Button) { onOpenTask(step) }) {
-                        Text(step.title, style = MaterialTheme.typography.bodyMedium)
-                        DetailIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight)
+                key(step.id) {
+                    Column(Modifier.detailBranch(branchColor).padding(start = 26.dp)) {
+                        DetailLine(Modifier.clickable(enabled = !saving, role = Role.Button) { onOpenTask(step) }) {
+                            Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            DetailIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight)
+                        }
+                        HorizontalDivider()
                     }
-                    HorizontalDivider()
                 }
             }
             newSteps.forEachIndexed { index, step ->
@@ -440,6 +447,7 @@ internal fun TaskDetailsPage(
                     if (nextFocus == index) {
                         focusRequester.requestFocus()
                         nextFocus = null
+                        keyboard?.show()
                     }
                 }
                 DetailTextInput(
@@ -449,7 +457,7 @@ internal fun TaskDetailsPage(
                         newSteps = ArrayList(newSteps).apply { this[index] = it }
                         if (invalid) invalidStepIndex = -1
                     },
-                    modifier = Modifier.fillMaxWidth().detailBranch(branchColor).padding(start = 32.dp).focusRequester(focusRequester)
+                    modifier = Modifier.fillMaxWidth().detailBranch(branchColor).padding(start = 26.dp).focusRequester(focusRequester)
                         .then(if (invalid) Modifier.bringIntoViewRequester(invalidStepField) else Modifier),
                     validation = if (invalid) "步骤名称最多 $MaxTaskTitleLength 个字符" else null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -462,9 +470,12 @@ internal fun TaskDetailsPage(
                     }),
                 )
             }
-            TextButton(onClick = addStep, modifier = Modifier.detailBranch(branchColor, last = true).padding(start = 24.dp)) {
-                DetailIcon(Icons.Outlined.Add)
-                Text("添加步骤")
+            DetailLine(
+                Modifier.detailBranch(branchColor, last = true).padding(start = 26.dp)
+                    .clickable(enabled = !saving, role = Role.Button, onClick = addStep),
+            ) {
+                Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
+                Text("添加步骤", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
             }
             HorizontalDivider(Modifier.padding(top = 4.dp))
             DetailSelector("重要性", importance, listOf(null) + Importance.entries, { it.label() }, icon = {
@@ -829,8 +840,15 @@ internal fun TaskWriteInProgress(title: String) {
 
 @Composable
 private fun DetailProgressSummary(title: String, percent: Int) {
-    TaskProgressBar(title, percent, Modifier.fillMaxWidth())
-    Text("进度 $percent%", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.bodyMedium)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TaskProgressBar(title, percent, Modifier.weight(1f))
+        Text("$percent%", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 internal fun parseStepWeight(input: String): Int? {
@@ -858,10 +876,21 @@ private fun DateRangeFields(
     onEnd: (String?) -> Unit,
 ) {
     Column(modifier) {
-        DetailLine(icon = { DetailIcon(Icons.Outlined.DateRange) }) {
-            ExpectedDateField("${prefix}开始", start, today, Modifier.weight(1f), onStart)
-            DetailIcon(Icons.AutoMirrored.Outlined.ArrowForward)
-            ExpectedDateField("${prefix}结束", end, today, Modifier.weight(1f), onEnd)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val sideBySide = maxWidth >= 278.dp * LocalDensity.current.fontScale
+            if (sideBySide) {
+                DetailLine(icon = { DetailIcon(Icons.Outlined.DateRange) }) {
+                    ExpectedDateField("${prefix}开始", start, today, Modifier.weight(1f), onChange = onStart)
+                    DetailIcon(Icons.AutoMirrored.Outlined.ArrowForward)
+                    ExpectedDateField("${prefix}结束", end, today, Modifier.weight(1f), onChange = onEnd)
+                }
+            } else {
+                Column {
+                    ExpectedDateField("${prefix}开始", start, today, Modifier, showLabel = true, onChange = onStart)
+                    HorizontalDivider()
+                    ExpectedDateField("${prefix}结束", end, today, Modifier, showLabel = true, onChange = onEnd)
+                }
+            }
         }
         if (error != null) {
             Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
@@ -870,7 +899,14 @@ private fun DateRangeFields(
 }
 
 @Composable
-private fun ExpectedDateField(label: String, value: String?, today: LocalDate, modifier: Modifier, onChange: (String?) -> Unit) {
+private fun ExpectedDateField(
+    label: String,
+    value: String?,
+    today: LocalDate,
+    modifier: Modifier,
+    showLabel: Boolean = false,
+    onChange: (String?) -> Unit,
+) {
     val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val confirmedDate = value?.let(LocalDate::parse)
@@ -900,11 +936,21 @@ private fun ExpectedDateField(label: String, value: String?, today: LocalDate, m
         }
     }
     DetailLine(modifier.clickable(role = Role.Button) { pendingDate = (confirmedDate ?: today).toString() }) {
+        val displayDate = value?.replace('-', '/')
+        val displayValue = when {
+            displayDate == null -> label
+            showLabel -> "$label  $displayDate"
+            else -> displayDate
+        }
         Text(
-            value?.replace('-', '/') ?: label,
-            Modifier.clearAndSetSemantics { text = AnnotatedString(confirmedDate?.let { "$label ${it.spokenDate()}" } ?: label) },
+            displayValue,
+            Modifier.weight(1f).clearAndSetSemantics {
+                text = AnnotatedString(confirmedDate?.let { "$label ${it.spokenDate()}" } ?: label)
+            },
             style = MaterialTheme.typography.bodySmall,
+            color = if (value == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         )
+        DetailIcon(Icons.Outlined.DateRange)
     }
 }
 
@@ -1035,13 +1081,14 @@ internal fun DetailHeader(
     compact: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack, enabled = backEnabled) {
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
         }
         val titleModifier = Modifier.weight(1f).padding(end = 16.dp)
         if (compact) {
-            Text(title, titleModifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+            Text(title, titleModifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold)
         } else {
             PageHeading(title, titleModifier)
