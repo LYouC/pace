@@ -1,7 +1,9 @@
 package com.pace.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,15 +17,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
@@ -40,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,6 +68,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,22 +117,20 @@ internal fun AgentSheet(
         val density = LocalDensity.current
         val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
         BoxWithConstraints {
-            val desiredHeight = if (density.fontScale > 1.3f) 360.dp else 280.dp
-            val height = if (keyboardOpen) maxHeight else (maxHeight * 0.67f).coerceIn(minOf(desiredHeight, maxHeight), maxHeight)
-            val compact = height < desiredHeight || (maxWidth < 360.dp && density.fontScale >= 1.8f)
-            val header: @Composable () -> Unit = {
-                AgentHeader(onModelSettings, { history = true }, { agent.newSession() }, onClose)
+            val minimumHeight = if (density.fontScale > 1.3f) 340.dp else 280.dp
+            val topInset = WindowInsets.safeDrawing.getTop(density)
+            val availableHeight = (maxHeight - with(density) { topInset.toDp() }).coerceAtLeast(0.dp)
+            val height = if (keyboardOpen) availableHeight else {
+                (maxHeight * 0.67f).coerceIn(minOf(minimumHeight, availableHeight), availableHeight)
             }
+            val inlineComposer = keyboardOpen || height < 250.dp
             Column(
-                modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 14.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().height(height).padding(bottom = 8.dp),
             ) {
-                if (!compact || active == null) {
-                    header()
-                    HorizontalDivider()
-                }
+                AgentHeader(onModelSettings, { history = true }, { agent.newSession() }, onClose)
+                HorizontalDivider()
                 if (active == null) {
-                    Text("正在打开对话")
+                    Text("正在打开对话", Modifier.padding(14.dp))
                 } else key(active.id) {
                     val messages = view?.takeIf { it.sessionId == active.id }?.messages.orEmpty()
                     val cards = view?.takeIf { it.sessionId == active.id }?.cards.orEmpty().groupBy(CardRow::messageId)
@@ -139,12 +142,11 @@ internal fun AgentSheet(
                     val onOptimize: () -> Unit = { agent.send("", optimize = true) }
                     val onContext: () -> Unit = { contextSessionId = active.id }
                     val messageCount = messages.size + listOfNotNull(taskDraft, turn, error).size
-                    val displayCount = messageCount + if (compact) 1 else 0
                     var lastScrollCount by rememberSaveable { mutableIntStateOf(-1) }
                     var lastScrollError by rememberSaveable { mutableStateOf<String?>(null) }
-                    LaunchedEffect(displayCount, error) {
-                        if (displayCount > 0 && (messageCount != lastScrollCount || error != lastScrollError)) {
-                            list.scrollToItem(displayCount - 1)
+                    LaunchedEffect(messageCount, error) {
+                        if (messageCount > 0 && (messageCount != lastScrollCount || error != lastScrollError)) {
+                            list.scrollToItem(messageCount - 1)
                         }
                         lastScrollCount = messageCount
                         lastScrollError = error
@@ -152,26 +154,18 @@ internal fun AgentSheet(
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         state = list,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (compact) {
-                            item(key = "agent-controls") {
-                                Column {
-                                    header()
-                                    HorizontalDivider()
-                                    if (!keyboardOpen) AgentShortcuts(running != null, onDraft, onOptimize)
-                                    TextButton(onClick = onContext) { Text("查看当前上下文") }
-                                }
-                            }
-                        }
                         if (messageCount == 0) {
                             item {
                                 Text("从一件想做的事开始", style = MaterialTheme.typography.titleMedium)
                                 if (!model.hasKey) {
-                                    Text(
-                                        if (agent.allowFake) "本地模拟对话" else "尚未配置模型服务",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    if (agent.allowFake) {
+                                        Text("本地模拟对话", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else {
+                                        TextButton(onClick = onModelSettings) { Text("配置模型服务") }
+                                    }
                                 }
                             }
                         }
@@ -216,17 +210,14 @@ internal fun AgentSheet(
                             }
                         }
                     }
-                    if (!compact && !keyboardOpen) AgentShortcuts(running != null, onDraft, onOptimize)
+                    HorizontalDivider()
+                    if (!inlineComposer) AgentShortcuts(running != null, onDraft, onOptimize)
                     ChatComposer(
                         active.draft, busy = running != null, canCancel = turn != null, onDraft = onDraft,
                         onSend = { agent.send(it) }, onCancel = agent::cancel,
                         onReturnToTurn = otherTurn?.let { { agent.select(it.sessionId) } },
-                        onContext = onContext, compact = compact,
-                        maxLines = when {
-                            height < 150.dp -> 1
-                            compact -> 2
-                            else -> 3
-                        },
+                        onContext = onContext, inline = inlineComposer, maxLines = if (inlineComposer) 2 else 3,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = if (inlineComposer) 6.dp else 0.dp),
                     )
                 }
             }
@@ -284,21 +275,20 @@ internal fun AgentSheet(
 
 @Composable
 private fun AgentHeader(onModelSettings: () -> Unit, onHistory: () -> Unit, onNewSession: () -> Unit, onClose: () -> Unit) {
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        itemVerticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    val tint = MaterialTheme.colorScheme.onPrimaryContainer
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_agent), null, Modifier.padding(end = 6.dp).size(22.dp))
-            Text("Agent 对话", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Icon(painterResource(R.drawable.ic_agent), null, Modifier.padding(end = 6.dp).size(19.dp), tint = tint)
+        Text("Agent 对话", Modifier.weight(1f).semantics { heading() }, color = tint,
+            style = MaterialTheme.typography.titleSmall)
+        IconButton(onClick = onModelSettings) { Icon(Icons.Outlined.Settings, "模型设置", Modifier.size(20.dp)) }
+        IconButton(onClick = onHistory) {
+            Icon(painterResource(R.drawable.ic_history), "对话历史", Modifier.size(20.dp))
         }
-        Row {
-            IconButton(onClick = onModelSettings) { Icon(Icons.Outlined.Settings, "模型设置") }
-            IconButton(onClick = onHistory) { Icon(Icons.AutoMirrored.Outlined.List, "对话历史") }
-            IconButton(onClick = onNewSession) { Icon(Icons.Outlined.Add, "新建对话") }
-            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "关闭 Agent 对话") }
-        }
+        IconButton(onClick = onNewSession) { Icon(Icons.Outlined.Add, "新建对话", Modifier.size(20.dp)) }
+        IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "关闭 Agent 对话", Modifier.size(20.dp)) }
     }
 }
 
@@ -325,12 +315,13 @@ private fun ChatComposer(
     onCancel: () -> Unit,
     onReturnToTurn: (() -> Unit)?,
     onContext: () -> Unit,
-    compact: Boolean,
+    inline: Boolean,
     maxLines: Int,
+    modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
     val colors = MaterialTheme.colorScheme
-    val container = Modifier.fillMaxWidth().background(colors.surface, shape).border(1.dp, colors.outline, shape)
+    val container = modifier.fillMaxWidth().background(colors.surface, shape).border(1.dp, colors.outline, shape)
         .padding(horizontal = 8.dp, vertical = 3.dp)
     val action: @Composable () -> Unit = {
         when {
@@ -344,25 +335,31 @@ private fun ChatComposer(
                 shape = RoundedCornerShape(8.dp)) { Icon(Icons.AutoMirrored.Outlined.Send, "发送") }
         }
     }
-    if (compact) {
-        Row(container, verticalAlignment = Alignment.CenterVertically) {
-            DetailTextInput("说说你想做的事", draft, onDraft, Modifier.weight(1f), singleLine = false, maxLines = maxLines)
-            action()
-        }
-    } else {
-        Column(container) {
-            DetailTextInput("说说你想做的事", draft, onDraft, singleLine = false, maxLines = maxLines)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Box(container) {
+        DetailTextInput(
+            "说说你想做的事", draft, onDraft,
+            modifier = if (inline) Modifier.padding(end = 50.dp) else Modifier.padding(bottom = 48.dp),
+            singleLine = false, maxLines = maxLines,
+        )
+        Row(
+            Modifier.align(Alignment.BottomEnd).then(if (inline) Modifier else Modifier.fillMaxWidth()),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!inline) {
                 TextButton(onClick = onContext) { Text("查看当前上下文", style = MaterialTheme.typography.labelSmall) }
-                action()
             }
+            action()
         }
     }
 }
 
 @Composable
 private fun AgentShortcuts(busy: Boolean, onDraft: (String) -> Unit, onOptimize: () -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         starters.forEach { starter ->
             OutlinedButton(onClick = { onDraft(starter) }, shape = RoundedCornerShape(5.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp)) { Text(starter, style = MaterialTheme.typography.labelSmall) }
@@ -377,8 +374,8 @@ private fun AdjustmentCard(card: CardRow, onDecision: (Boolean) -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth().padding(top = 4.dp), shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(card.taskTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text(card.scope)
-            Text(card.reason, style = MaterialTheme.typography.bodyMedium)
+            Text(card.scope, style = MaterialTheme.typography.bodyMedium)
+            Text(card.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             when (CardStatus.valueOf(card.status)) {
                 CardStatus.Pending -> Row {
                     OutlinedButton(
@@ -431,34 +428,43 @@ private fun ChatHistory(
     val pageCount = ((sessions.size + pageSize - 1) / pageSize).coerceAtLeast(1)
     val currentPage = page.coerceAtMost(pageCount - 1)
     val timestamp = remember(zone) { DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(zone) }
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 420.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SectionHeading("对话历史", Modifier.weight(1f))
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭对话历史") }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("按最近活动排序，最多保留 1000 个对话。", style = MaterialTheme.typography.bodySmall)
-                LazyColumn(Modifier.heightIn(max = 290.dp)) {
+    ) {
+        val colors = MaterialTheme.colorScheme
+        Surface(
+            Modifier.padding(14.dp).widthIn(max = 420.dp).fillMaxWidth().heightIn(max = 480.dp),
+            shape = RoundedCornerShape(14.dp), color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SectionHeading("对话历史", Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "关闭对话历史") }
+                }
+                Text(
+                    "按最近活动排序，最多保留 1000 个对话。",
+                    Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                )
+                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(sessions.drop(currentPage * pageSize).take(pageSize), key = { it.id }) { session ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val status = when (session.id) {
+                                runningId -> "正在生成 · "
+                                currentId -> "当前 · "
+                                else -> ""
+                            }
                             OutlinedCard(onClick = { onSelect(session.id) }, modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(6.dp)) {
-                                Column(Modifier.padding(8.dp)) {
-                                    Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val status = when (session.id) {
-                                        runningId -> "正在生成 · "
-                                        currentId -> "当前 · "
-                                        else -> ""
-                                    }
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, if (session.id == currentId) colors.outline else colors.outlineVariant),
+                            ) {
+                                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.Center) {
+                                    Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyMedium)
                                     Text(status + timestamp.format(Instant.ofEpochMilli(session.updatedAt)),
-                                        style = MaterialTheme.typography.labelSmall)
+                                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                                 }
                             }
                             IconButton(onClick = { target = session.id }, enabled = session.id != runningId) {
@@ -467,19 +473,21 @@ private fun ChatHistory(
                         }
                     }
                 }
-                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
                     ChoiceMenu(pageSize, listOf(5, 10, 20), { "每页 $it 条" }) {
                         pageSize = it
                         page = 0
                     }
-                    TextButton(enabled = currentPage > 0, onClick = { page = currentPage - 1 }) { Text("上一页") }
-                    Text("${currentPage + 1} / $pageCount 页", style = MaterialTheme.typography.labelSmall)
-                    TextButton(enabled = currentPage + 1 < pageCount, onClick = { page = currentPage + 1 }) { Text("下一页") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = currentPage > 0, onClick = { page = currentPage - 1 }) { Text("上一页") }
+                        Text("${currentPage + 1} / $pageCount 页", style = MaterialTheme.typography.labelSmall)
+                        TextButton(enabled = currentPage + 1 < pageCount, onClick = { page = currentPage + 1 }) { Text("下一页") }
+                    }
                 }
             }
-        },
-        confirmButton = {},
-    )
+        }
+    }
     if (target != null) {
         AlertDialog(
             onDismissRequest = { target = null },

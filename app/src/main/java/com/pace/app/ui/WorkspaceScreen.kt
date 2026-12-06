@@ -205,6 +205,7 @@ private fun WorkspaceContent(
         taskListManagement.clear()
     }
     val taskPage = currentPage == MainPage.Today || currentPage == MainPage.Tasks
+    val launcherVisible = taskPage && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var showModelSettings by rememberSaveable { mutableStateOf(false) }
     var restoreLauncher by rememberSaveable { mutableStateOf(false) }
@@ -242,8 +243,8 @@ private fun WorkspaceContent(
     val skipLocation = entry?.id?.let { SkipLocation(it, state.date) }
     LaunchedEffect(skipLocation) { skipLocation?.let(skips::updateLocation) }
     LaunchedEffect(state.date) { snackbar.currentSnackbarData?.dismiss() }
-    LaunchedEffect(restoreLauncher, taskPage, sheetOpen) {
-        if (restoreLauncher && taskPage && !sheetOpen) {
+    LaunchedEffect(restoreLauncher, launcherVisible, sheetOpen) {
+        if (restoreLauncher && launcherVisible && !sheetOpen) {
             withFrameNanos {}
             launcherFocus.requestFocus()
             restoreLauncher = false
@@ -443,7 +444,7 @@ private fun WorkspaceContent(
                         }
                     }
                 }
-                if (taskPage && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+                if (launcherVisible) {
                     AgentLauncher(launcherX, launcherY, { x, y ->
                         launcherX = x
                         launcherY = y

@@ -3,6 +3,7 @@ package com.pace.app.ui
 import android.app.DatePickerDialog
 import android.content.DialogInterface
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -36,7 +38,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
@@ -49,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
@@ -134,33 +136,38 @@ internal fun SettingsPage(
     var saved by rememberSaveable { mutableStateOf(false) }
     var showDataUsage by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(pagePadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PageHeading("设置")
         HorizontalDivider()
-        OutlinedCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, colors.outlineVariant)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SectionHeading("工作台")
-                Text("主题", style = MaterialTheme.typography.labelLarge)
+                Text("主题", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 ChoiceMenu(theme, ThemeMode.entries, {
                     when (it) {
                         ThemeMode.System -> "跟随系统"
                         ThemeMode.Light -> "浅色"
                         ThemeMode.Dark -> "深色"
                     }
-                }, modifier = Modifier.fillMaxWidth(), alignEnd = true, onChange = onThemeChange)
+                }, modifier = Modifier.fillMaxWidth(), accessibilityLabel = "主题", alignEnd = true, onChange = onThemeChange)
+                Text("明确偏好", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 OutlinedTextField(
                     value = draft,
                     onValueChange = {
                         draft = it
                         saved = false
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("明确偏好") },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "明确偏好" },
                     placeholder = { Text("例如，上午适合专注，晚上留出休息时间。") },
                     minLines = 3, shape = RoundedCornerShape(6.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.background,
+                        unfocusedContainerColor = colors.background,
+                    ),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     Button(shape = RoundedCornerShape(6.dp), onClick = {
@@ -170,18 +177,21 @@ internal fun SettingsPage(
                     }) { Text("保存设置") }
                     if (saved) {
                         Text("已保存到本机", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall)
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
             }
         }
-        OutlinedCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
+        OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, colors.outlineVariant)) {
+            Column(Modifier.padding(14.dp)) {
                 SectionHeading("模型服务")
                 DetailLine(Modifier.clickable(onClick = onModelSettings, role = Role.Button),
-                    icon = { DetailIcon(Icons.Outlined.Settings) }) {
+                    icon = {
+                        Icon(painterResource(R.drawable.ic_model_settings), null, Modifier.size(20.dp),
+                            tint = colors.onPrimaryContainer)
+                    }) {
                     Column(Modifier.weight(1f)) {
-                        Text("模型设置", style = MaterialTheme.typography.bodyMedium)
+                        Text("模型设置", style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
                         Text("服务地址、模型与 API Key", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -984,6 +994,12 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var showDataUsage by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.background,
+        unfocusedContainerColor = colors.background,
+        disabledContainerColor = colors.background,
+    )
     LaunchedEffect(write) {
         val receipt = write as? ModelSettingsWrite.Receipt ?: return@LaunchedEffect
         val savedSettings = receipt.savedSettings
@@ -999,60 +1015,73 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
     Dialog(onDismissRequest = onBack, properties = DialogProperties(
         dismissOnBackPress = !saving, dismissOnClickOutside = !saving, usePlatformDefaultWidth = false,
     )) {
-        Surface(Modifier.padding(12.dp).widthIn(max = 440.dp).fillMaxWidth().imePadding(),
-            shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Surface(
+            Modifier.imePadding().padding(14.dp).widthIn(max = 440.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp), color = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                SectionHeading("模型设置", Modifier.weight(1f))
-                IconButton(enabled = !saving, onClick = onBack) { Icon(Icons.Outlined.Close, "关闭模型设置") }
-            }
-            Text("发送对话时，pace 会向所选服务共享消息和相关工作区数据。")
-            TextButton(enabled = !saving, onClick = {
-                focus.clearFocus()
-                showDataUsage = true
-            }) { Text("数据与隐私") }
-            OutlinedTextField(
-                value = address, onValueChange = { address = it }, label = { Text("HTTPS 服务地址") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                enabled = !saving,
-                shape = RoundedCornerShape(6.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedTextField(
-                value = model, onValueChange = { model = it }, label = { Text("模型名称") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                enabled = !saving,
-                shape = RoundedCornerShape(6.dp),
-            )
-            OutlinedTextField(
-                value = key, onValueChange = { key = it }, label = { Text("API Key") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                enabled = !saving,
-                shape = RoundedCornerShape(6.dp),
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                supportingText = {
-                    if (settings.hasKey) Text("已配置。服务地址相同可以留空沿用。")
-                },
-            )
-            Button(shape = RoundedCornerShape(6.dp), enabled = !saving, onClick = {
-                focus.clearFocus()
-                writer.save(address, model, key)
-            }) { Text("保存模型设置") }
-            if (settings.hasKey) {
-                TextButton(onClick = { confirmClear = true }, enabled = !saving) { Text("清除模型设置") }
-            }
-            feedback?.let {
-                Text(
-                    it,
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SectionHeading("模型设置", Modifier.weight(1f))
+                    IconButton(enabled = !saving, onClick = onBack) { Icon(Icons.Outlined.Close, "关闭模型设置") }
+                }
+                Text("发送对话时，pace 会向所选服务共享消息和相关工作区数据。",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                OutlinedTextField(
+                    value = address, onValueChange = { address = it }, label = { Text("HTTPS 服务地址") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    enabled = !saving,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = fieldColors,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 )
+                OutlinedTextField(
+                    value = model, onValueChange = { model = it }, label = { Text("模型名称") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    enabled = !saving,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = fieldColors,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                )
+                OutlinedTextField(
+                    value = key, onValueChange = { key = it }, label = { Text("API Key") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    enabled = !saving,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = fieldColors,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    supportingText = {
+                        if (settings.hasKey) Text("已配置。服务地址相同可以留空沿用。")
+                    },
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(shape = RoundedCornerShape(6.dp), enabled = !saving, onClick = {
+                        focus.clearFocus()
+                        writer.save(address, model, key)
+                    }) { Text("保存模型设置") }
+                    TextButton(enabled = !saving, onClick = {
+                        focus.clearFocus()
+                        showDataUsage = true
+                    }) { Text("数据与隐私", style = MaterialTheme.typography.labelMedium) }
+                }
+                if (settings.hasKey) TextButton(onClick = { confirmClear = true }, enabled = !saving) {
+                    Text("清除模型设置")
+                }
+                feedback?.let {
+                    Text(
+                        it,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
-        }
         }
     }
     if (showDataUsage) DataUsageDialog { showDataUsage = false }
