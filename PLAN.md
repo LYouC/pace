@@ -2,11 +2,7 @@
 
 pace 将竖版原型移植为 Android 17（API 37）原生应用。首版按触屏、系统软键盘和 TalkBack 验收。产品范围、交互、业务规则和用例以[交接包](息序安卓开发交接/README.md)为准。当前断点见 [PROGRESS.md](PROGRESS.md)。
 
-## 架构
-
-`PaceApplication` 装配 Room 工作区、设备本地日期、应用偏好和 Agent。Compose 通过 ViewModel 订阅工作区投影。任务命令、Agent 预演和实际提交复用同一领域规则。模型 Key 由 Android Keystore 保护的密钥加密，存入应用私有偏好。模块入口见 [AGENTS.md](AGENTS.md)。
-
-开发期采用当前单一数据库结构 `pace.db`，表结构以 Room 实体为准。
+当前技术选型和实现边界见[架构设计](docs/ARCHITECTURE.md)，模块入口见 [AGENTS.md](AGENTS.md)。
 
 ## 验收
 
