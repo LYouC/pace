@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,20 +30,23 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -51,7 +56,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -77,12 +82,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -93,10 +102,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pace.app.R
+import com.pace.app.displayLabel
 import com.pace.app.data.DeleteTasksResult
 import com.pace.app.data.Energy
 import com.pace.app.data.statusLabel
@@ -119,6 +132,7 @@ import kotlinx.coroutines.launch
 
 private const val MaxStepIndentation = 3
 private val spokenDateFormat = DateTimeFormatter.ofPattern("uuuu年M月d日")
+private val compactDateFormat = DateTimeFormatter.ofPattern("uu-MM-dd")
 
 @Stable
 internal class TaskManagement {
@@ -216,7 +230,7 @@ internal fun TodayPage(
         modifier = Modifier.fillMaxSize().todayDragLayer(drag, list, onTodayAction),
         userScrollEnabled = drag.action == null,
         contentPadding = pagePadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -245,7 +259,7 @@ internal fun TodayPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                        TodaySectionHeading(
+                    TodaySectionHeading(
                         "待推进",
                         (if (returnTarget?.key == "pending-heading") returnModifier
                         else Modifier).focusable(),
@@ -327,9 +341,12 @@ internal fun TodayPage(
             }
         }
         item(key = "completed-heading") {
-            TextButton(
-                onClick = { completedExpanded = !completedExpanded },
-                modifier = if (returnTarget?.key == "completed-heading") returnModifier else Modifier,
+            Row(
+                modifier = (if (returnTarget?.key == "completed-heading") returnModifier else Modifier)
+                    .fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { completedExpanded = !completedExpanded }
+                    .semantics { stateDescription = if (completedExpanded) "已展开" else "已折叠" },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -484,6 +501,7 @@ internal fun TaskListPage(
     onProgress: (Task, Int) -> Unit,
     onRepeatAction: (Task, RepeatAction) -> Unit,
     management: TaskManagement,
+    modifier: Modifier = Modifier,
     restoreTaskPath: List<String> = emptyList(),
     onFocusRestored: () -> Unit = {},
 ) {
@@ -532,38 +550,37 @@ internal fun TaskListPage(
     RestoreListFocus(list, returnTarget, returnFocus, returnView, onFocusRestored)
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().imePadding(),
         contentPadding = pagePadding,
     ) {
         item {
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                PageHeading("所有任务")
-                OutlinedButton(onClick = onNew, enabled = state.loaded && !state.loadFailed, shape = RoundedCornerShape(8.dp)) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Text("添加任务")
-                }
-                if (managing || visible.isNotEmpty()) {
-                    TextButton(onClick = { if (managing) management.clear() else management.active = true }) {
-                        Text(if (managing) "退出管理" else "管理")
+            Column {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PageHeading("所有任务")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = onNew, enabled = state.loaded && !state.loadFailed,
+                            shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("添加任务")
+                        }
+                        if (managing || visible.isNotEmpty()) {
+                            TextButton(onClick = { if (managing) management.clear() else management.active = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text(if (managing) "退出管理" else "管理")
+                            }
+                        }
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
             }
         }
         item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { contentDescription = "搜索任务" },
-                placeholder = { Text("搜索任务") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                shape = RoundedCornerShape(8.dp),
-                singleLine = true,
-            )
+            TaskSearch(query) { query = it }
         }
         item(key = "filters") {
             val columns = if (LocalDensity.current.fontScale > 1.35f) 1 else 3
@@ -652,11 +669,37 @@ private fun TaskSelectionBar(
 }
 
 @Composable
+private fun TaskSearch(query: String, onQueryChange: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    val focus = LocalFocusManager.current
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp).heightIn(min = 48.dp)
+            .background(colors.surface, shape).border(1.dp, colors.outlineVariant, shape)
+            .padding(start = 10.dp, end = if (query.isEmpty()) 10.dp else 0.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        DetailTextInput(
+            "搜索任务", query, onQueryChange, Modifier.weight(1f),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }) {
+                Icon(Icons.Outlined.Close, "清空搜索")
+            }
+        }
+    }
+}
+
+@Composable
 internal fun PageHeading(title: String, modifier: Modifier = Modifier) {
     Text(
         title,
         modifier.semantics { heading() },
-        style = MaterialTheme.typography.headlineSmall,
+        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 36.sp),
         fontWeight = FontWeight.Bold,
     )
 }
@@ -681,24 +724,31 @@ private fun TodaySectionHeading(title: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun EmptyPanel(title: String, action: String? = null, hint: String? = null, onAction: () -> Unit = {}) {
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier = Modifier.fillMaxWidth().drawBehind {
+            val inset = 0.5.dp.toPx()
+            drawRoundRect(
+                outline, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2),
+                CornerRadius(12.dp.toPx()),
+                style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))),
+            )
+        }.padding(horizontal = 18.dp, vertical = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(Icons.Outlined.DateRange, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-            if (action != null) {
-                OutlinedButton(onClick = onAction, shape = RoundedCornerShape(8.dp)) {
-                    Icon(Icons.Outlined.Add, null)
-                    Text(action)
-                }
+        if (action != null) {
+            Icon(painterResource(R.drawable.ic_today_start), null, Modifier.size(26.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (action != null) {
+            OutlinedButton(onClick = onAction, shape = RoundedCornerShape(8.dp)) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(action)
             }
         }
     }
@@ -711,7 +761,11 @@ private fun TaskCardFrame(focused: Boolean = false, highlighted: Boolean = false
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = if (focused) colors.primaryContainer else colors.surface),
-        border = BorderStroke(1.dp, if (highlighted) colors.primary else colors.outlineVariant),
+        border = BorderStroke(1.dp, when {
+            highlighted -> colors.primary
+            focused -> focusOutline
+            else -> colors.outlineVariant
+        }),
     ) { content() }
 }
 
@@ -798,8 +852,8 @@ private fun TaskSummary(
     val rowState = if (focusedGroup && task.id == plan.focusedId) "已聚焦" else availability
     val colors = MaterialTheme.colorScheme
     val depth = indentation.coerceAtMost(MaxStepIndentation)
-    val branch = if (depth == 0) Modifier else Modifier.padding(start = (4 + (depth - 1) * 12).dp)
-        .detailBranch(colors.outlineVariant, last = lastInGroup).padding(start = 14.dp)
+    val branch = if (depth == 0) Modifier else Modifier.padding(start = (4 + (depth - 1) * 16).dp)
+        .detailBranch(if (focusedGroup) focusOutline else colors.outlineVariant, last = lastInGroup).padding(start = 16.dp)
     Column(Modifier.fillMaxWidth().then(branch)) {
         Row(
             Modifier.fillMaxWidth().padding(end = 4.dp),
@@ -811,22 +865,32 @@ private fun TaskSummary(
                     staticRepeat.skipped -> "–"
                     else -> "•"
                 }
-                Box(Modifier.padding(horizontal = 20.dp)) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     Text(
                         marker, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clearAndSetSemantics { },
                     )
                 }
-            } else Checkbox(
-                checked = selection ?: task.done,
-                onCheckedChange = { checked -> if (selection != null) onSelect(checked) else onToggle(task, checked) },
-                enabled = !locked,
-                modifier = Modifier.semantics {
-                    contentDescription = "$checkboxLabel ${task.title}"
-                    if (locked) stateDescription = if (tree.hasCompletedAncestor(task)) "已完成，请先恢复上级" else "该轮已完成"
-                },
-                colors = CheckboxDefaults.colors(disabledCheckedColor = MaterialTheme.colorScheme.onSurfaceVariant),
-            )
+            } else {
+                val checked = selection ?: task.done
+                val tint = if (locked) colors.onSurfaceVariant else colors.onPrimaryContainer
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).toggleable(checked, enabled = !locked,
+                        role = Role.Checkbox, onValueChange = { if (selection != null) onSelect(it) else onToggle(task, it) })
+                        .semantics {
+                            contentDescription = "$checkboxLabel ${task.title}"
+                            if (locked) {
+                                stateDescription = if (tree.hasCompletedAncestor(task)) "已完成，请先恢复上级" else "该轮已完成"
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(18.dp).border(1.5.dp, tint, RoundedCornerShape(3.dp)),
+                        contentAlignment = Alignment.Center) {
+                        if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = tint)
+                    }
+                }
+            }
             Column(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).then(modifier)
                     .clickable { if (selection != null) onSelect(!selection) else onOpen(task) }
@@ -834,29 +898,44 @@ private fun TaskSummary(
                     .padding(vertical = if (depth == 0) 6.dp else 2.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(
-                    task.title, style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (focusedGroup && depth == 0) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        task.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurface,
+                        fontWeight = if (focusedGroup && depth == 0) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (repeat != null) {
+                        Row(
+                            Modifier.background(colors.onPrimaryContainer.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.Refresh, null, Modifier.size(12.dp), tint = colors.onPrimaryContainer)
+                            Text("重复", style = MaterialTheme.typography.labelSmall, color = colors.onPrimaryContainer)
+                        }
+                    }
+                }
                 if (parentTitle != null) {
                     Text("上级 $parentTitle", style = MaterialTheme.typography.bodySmall)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TaskDates(task, today)
-                    if (repeat != null) RepeatDates(task, repeat, today)
+                    if (repeat != null) RepeatDates(task, repeat, today, task.repeatSchedule?.rule?.displayLabel())
                     task.importance?.let {
                         val tint = it.labelColor()
                         Text(it.label(), modifier = Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp), color = tint, style = MaterialTheme.typography.labelSmall)
                     }
                     plan.arrangement(task)?.let { arrangement ->
-                    val scope = when {
-                        arrangement.deferred && arrangement.scope == task.title -> "已暂移"
-                        arrangement.deferred -> arrangement.scopeLabel()
-                        arrangement.scope == task.title -> "今日"
-                        else -> arrangement.scope
-                    }
+                        val scope = when {
+                            arrangement.deferred && arrangement.scope == task.title -> "已暂移"
+                            arrangement.deferred -> arrangement.scopeLabel()
+                            arrangement.scope == task.title && repeat == null -> "今日"
+                            arrangement.scope == task.title -> null
+                            else -> arrangement.scope
+                        } ?: return@let
                         Text(scope, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -865,7 +944,8 @@ private fun TaskSummary(
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Outlined.MoreVert, "${task.title}的更多操作")
+                        Icon(Icons.Outlined.MoreVert, "${task.title}的更多操作", Modifier.rotate(90f),
+                            tint = colors.onSurfaceVariant)
                     }
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
@@ -966,7 +1046,7 @@ internal fun TaskConfirmationDialog(
 }
 
 @Composable
-internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate) {
+internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate, typeLabel: String? = "重复") {
     val overdue = repeat.due?.takeIf { it < today && !task.done && !repeat.skipped && !repeat.stopped }
     val completion = if (repeat.due == today) "今日已完成" else "本轮已完成"
     val status = when {
@@ -978,23 +1058,28 @@ internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate) {
     }
     val nextDue = repeat.nextDue
     val ended = "重复已结束".takeIf { repeat.ended }
+    val next = nextDue?.let { "下次 $it" } ?: ended
+    if (typeLabel == null && overdue == null && status == null && next == null) return
     val colors = MaterialTheme.colorScheme
     Text(
         text = buildAnnotatedString {
-            append("重复")
+            if (typeLabel != null) append(typeLabel)
             if (overdue != null) {
-                append(" · ")
+                if (length > 0) append(" · ")
                 withStyle(SpanStyle(color = colors.error)) { append(overdue.toString()) }
                 append(" 应做 · 逾期")
             } else if (status != null) {
-                append(" · $status")
+                if (length > 0) append(" · ")
+                append(status)
             }
-            val next = nextDue?.let { "下次 $it" } ?: ended
-            if (next != null) append(" · $next")
+            if (next != null) {
+                if (length > 0) append(" · ")
+                append(next)
+            }
         },
         modifier = Modifier.clearAndSetSemantics {
             text = AnnotatedString(listOfNotNull(
-                "重复",
+                typeLabel,
                 overdue?.let { "${it.spokenDate()}应做，逾期" } ?: status,
                 nextDue?.let { "下次应做${it.spokenDate()}" } ?: ended,
             ).joinToString("，"))
@@ -1050,7 +1135,8 @@ private fun TaskDates(task: Task, today: LocalDate) {
     val start = task.expectedStart ?: task.expectedEnd ?: return
     val end = task.expectedEnd ?: start
     val overdue = end < today
-    val displayedRange = if (start == end) start.toString() else "$start 至 $end"
+    val first = start.format(compactDateFormat)
+    val displayedRange = if (start == end) first else "$first → ${end.format(compactDateFormat)}"
     val spokenRange = if (start == end) start.spokenDate() else "${start.spokenDate()}至${end.spokenDate()}"
     Text(
         text = displayedRange + if (overdue) " · 逾期" else "",
@@ -1082,7 +1168,7 @@ private fun Modifier.taskProgressSemantics(title: String, percent: Int) = semant
 @Composable
 internal fun ProgressStageMenu(title: String, progress: Int, onChange: (Int) -> Unit) = ChoiceMenu(
     progress, progressLabels.indices.toList(), { progressLabels[it] },
-    accessibilityLabel = progressName(title, "进度档位"), onChange = onChange,
+    accessibilityLabel = progressName(title, "进度档位"), outlined = false, onChange = onChange,
 )
 
 @Composable
@@ -1102,7 +1188,7 @@ internal fun TaskProgressBar(title: String, percent: Int, modifier: Modifier = M
                 style = Stroke(strokeWidth),
             )
         }.taskProgressSemantics(title, percent),
-        trackColor = Color.Transparent,
+        trackColor = colors.outline.copy(alpha = 0.28f),
         strokeCap = StrokeCap.Round,
         gapSize = 0.dp,
         drawStopIndicator = {},
@@ -1194,6 +1280,7 @@ internal fun <T> ChoiceMenu(
     indicatorColor: Color? = null,
     accessibilityLabel: String? = null,
     alignEnd: Boolean = false,
+    outlined: Boolean = true,
     onChange: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1209,8 +1296,12 @@ internal fun <T> ChoiceMenu(
             modifier = modifier.then(buttonSemantics),
             shape = RoundedCornerShape(6.dp),
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            border = if (outlined && indicatorColor == null) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
             colors = if (indicatorColor == null) ButtonDefaults.outlinedButtonColors()
-                else ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                else ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
         ) {
             if (indicatorColor != null) {
                 Box(Modifier.size(8.dp).background(indicatorColor, CircleShape))

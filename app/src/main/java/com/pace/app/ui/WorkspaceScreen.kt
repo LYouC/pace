@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
@@ -358,6 +361,7 @@ private fun WorkspaceContent(
                         TaskListPage(
                             state, openNewTask, openTask, ::toggleTask, { deleteTasks(taskListManagement, it) }, taskAction,
                             ::changeProgress, repeatAction, taskListManagement,
+                            modifier = Modifier.consumeWindowInsets(padding),
                             restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Tasks }.orEmpty(),
                             onFocusRestored = clearTaskFocus,
                         )
@@ -439,7 +443,7 @@ private fun WorkspaceContent(
                         }
                     }
                 }
-                if (taskPage) {
+                if (taskPage && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
                     AgentLauncher(launcherX, launcherY, { x, y ->
                         launcherX = x
                         launcherY = y
@@ -472,9 +476,12 @@ private fun WorkspaceContent(
 private fun WorkspaceNavigation(selectedPage: MainPage, onSelect: (MainPage) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tile = RoundedCornerShape(10.dp)
-    Column(Modifier.fillMaxWidth().background(colors.surfaceContainer).navigationBarsPadding()) {
+    Column(
+        Modifier.fillMaxWidth().background(colors.surfaceContainer).navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().selectableGroup().padding(horizontal = 8.dp, vertical = 6.dp)) {
             MainPage.entries.forEach { page ->
                 val selected = page == selectedPage
                 val tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
@@ -509,7 +516,7 @@ private fun AgentLauncher(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         val width = with(LocalDensity.current) { (maxWidth - 56.dp).toPx().coerceAtLeast(0f) }
         val height = with(LocalDensity.current) { (maxHeight - 56.dp).toPx().coerceAtLeast(0f) }
         val xState by rememberUpdatedState(x)
@@ -536,6 +543,7 @@ private fun AgentLauncher(
                 },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
             shape = CircleShape,
         ) {
             Icon(painterResource(R.drawable.ic_agent), contentDescription = "打开 Agent 对话")

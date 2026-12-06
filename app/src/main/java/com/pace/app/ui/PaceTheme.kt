@@ -69,6 +69,10 @@ private val darkImportanceColors = ImportanceColors(
     normal = Color(0xFFA5C3A2), optional = Color(0xFFC8BCE5),
 )
 private val LocalImportanceColors = staticCompositionLocalOf { lightImportanceColors }
+private val LocalFocusOutline = staticCompositionLocalOf { Color(0xFFA7BA96) }
+
+internal val focusOutline: Color
+    @Composable get() = LocalFocusOutline.current
 
 @Composable
 internal fun Importance.labelColor(): Color {
@@ -93,7 +97,10 @@ internal fun PaceTheme(
         ThemeMode.Dark -> true
     }
     SideEffect { onDarkChange(dark) }
-    CompositionLocalProvider(LocalImportanceColors provides if (dark) darkImportanceColors else lightImportanceColors) {
+    CompositionLocalProvider(
+        LocalImportanceColors provides if (dark) darkImportanceColors else lightImportanceColors,
+        LocalFocusOutline provides if (dark) Color(0xFF637C59) else Color(0xFFA7BA96),
+    ) {
         MaterialTheme(colorScheme = if (dark) darkColors else lightColors, content = content)
     }
 }
