@@ -341,24 +341,12 @@ internal fun TodayPage(
             }
         }
         item(key = "completed-heading") {
-            Row(
-                modifier = (if (returnTarget?.key == "completed-heading") returnModifier else Modifier)
-                    .fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button) { completedExpanded = !completedExpanded }
-                    .semantics { stateDescription = if (completedExpanded) "已展开" else "已折叠" },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TodaySectionHeading("今日已完成")
-                    Text("${plan.completedGroups.sumOf { it.assigned.size }} 项", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Icon(
-                    if (completedExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                    if (completedExpanded) "收起" else "展开",
-                )
-            }
+            TodayDisclosure(
+                "今日已完成",
+                plan.completedGroups.sumOf { it.assigned.size },
+                completedExpanded,
+                modifier = if (returnTarget?.key == "completed-heading") returnModifier else Modifier,
+            ) { completedExpanded = !completedExpanded }
             if (completedExpanded && plan.completedGroups.isEmpty()) {
                 Text("今天还没有已完成的任务", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -377,27 +365,36 @@ internal fun TodayPage(
         }
         if (plan.outstandingPast.isNotEmpty()) {
             item(key = "past-heading") {
-                TextButton(onClick = { historyExpanded = !historyExpanded }, modifier = Modifier.fillMaxWidth()) {
-                    Text("${plan.outstandingPast.size} 项历史安排仍待处理", modifier = Modifier.weight(1f))
-                    Icon(
-                        if (historyExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                        if (historyExpanded) "收起历史安排" else "展开历史安排",
-                    )
+                TodayDisclosure("历史待处理", plan.outstandingPast.size, historyExpanded, actionLabel = "历史安排") {
+                    historyExpanded = !historyExpanded
                 }
             }
             if (historyExpanded) {
                 items(plan.outstandingPast, key = { "past/${it.date}/${it.taskId}" }) { entry ->
                     val task = tree[entry.taskId] ?: return@items
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(task.title, style = MaterialTheme.typography.titleSmall)
-                            Text("${entry.date} · ${entry.scope}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TaskCardFrame {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                                Text(task.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (entry.scope.isBlank() || entry.scope == task.title) entry.date.toString()
+                                    else "${entry.date} · ${entry.scope}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             if (plan.arrangement(task)?.deferred == false) {
-                                Text("今日已安排", style = MaterialTheme.typography.labelMedium)
+                                Text("今日已安排", style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else if (!managing && TodayAction.Enqueue in plan.actions(task)) {
                                 TextButton(
                                     onClick = { onTodayAction(task, TodayAction.Enqueue) },
                                     modifier = Modifier.semantics { contentDescription = "将${task.title}加入待推进" },
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
                                 ) { Text("加入待推进") }
                             }
                         }
@@ -719,6 +716,36 @@ private fun TodaySectionHeading(title: String, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 4.dp, height = 18.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
         SectionHeading(title)
+    }
+}
+
+@Composable
+private fun TodayDisclosure(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    actionLabel: String = "",
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = if (expanded) "已展开" else "已折叠" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TodaySectionHeading(title)
+            Text("$count 项", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(
+            if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+            (if (expanded) "收起" else "展开") + actionLabel,
+        )
     }
 }
 
