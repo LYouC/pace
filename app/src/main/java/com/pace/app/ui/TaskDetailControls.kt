@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,9 +41,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
+private val DetailIconSize = 18.dp
+
 @Composable
 internal fun DetailIcon(image: ImageVector) {
-    Icon(image, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(image, null, Modifier.size(DetailIconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -138,11 +139,10 @@ internal fun <T> DetailSelector(
     }
 }
 
+internal fun Modifier.detailParentBranch(color: Color) = drawBehind {
+    drawBranchFromParent(color, branchXFromStart(DetailIconSize / 2), DetailIconSize)
+}
+
 internal fun Modifier.detailBranch(color: Color, last: Boolean = false) = drawBehind {
-    val start = 7.dp.toPx()
-    val end = 24.dp.toPx()
-    val middle = center.y
-    val stroke = 1.dp.toPx()
-    drawLine(color, Offset(start, 0f), Offset(start, if (last) middle else size.height), stroke)
-    drawLine(color, Offset(start, middle), Offset(end, middle), stroke)
+    drawBranchToChild(color, branchXFromStart(DetailIconSize / 2), branchXFromStart(24.dp), !last)
 }

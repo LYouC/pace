@@ -426,7 +426,7 @@ internal fun TaskDetailsPage(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             val branchColor = MaterialTheme.colorScheme.outlineVariant
-            DetailLine(icon = { DetailIcon(Icons.Outlined.Edit) }) {
+            DetailLine(Modifier.detailParentBranch(branchColor), icon = { DetailIcon(Icons.Outlined.Edit) }) {
                 DetailTextInput(
                     label = "${kind}名称",
                     value = name,

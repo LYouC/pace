@@ -8,15 +8,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskTree
 
-internal const val MaxStepIndentation = 3
+private const val MaxStepIndentation = 3
 internal val TaskStatusTargetSize = 48.dp
 internal val TaskStatusMarkSize = 18.dp
 
-internal data class TaskListRow(
+internal data class TaskCardRow(
     val task: Task,
     val groupId: String,
     val indentation: Int,
@@ -25,13 +26,14 @@ internal data class TaskListRow(
 ) {
     val depth get() = indentation.coerceAtMost(MaxStepIndentation)
     val startPadding get() = taskIndent(depth)
+    val showParent get() = indentation == 0 || indentation > MaxStepIndentation
 }
 
 private data class TaskPath(val task: Task, val parents: List<String>, val indentation: Int) {
     val groupId get() = parents.firstOrNull() ?: task.id
 }
 
-internal fun taskListRows(visible: List<Task>, visibleIds: Set<String>, tree: TaskTree): List<TaskListRow> {
+internal fun taskCardRows(visible: List<Task>, visibleIds: Set<String>, tree: TaskTree): List<TaskCardRow> {
     val paths = visible.map { task ->
         val ancestors = tree.ancestorsOf(task).takeWhile { it.id in visibleIds }.toList()
         TaskPath(task, ancestors.takeLast(MaxStepIndentation).asReversed().map(Task::id), ancestors.size)
@@ -42,51 +44,63 @@ internal fun taskListRows(visible: List<Task>, visibleIds: Set<String>, tree: Ta
         group.map { path ->
             val ids = path.parents + path.task.id
             val continuingLanes = path.parents.indices.filter { index -> lastChild[ids[index]] != ids[index + 1] }
-            TaskListRow(path.task, path.groupId, path.indentation, continuingLanes, path.task.id in lastChild)
+            TaskCardRow(path.task, path.groupId, path.indentation, continuingLanes, path.task.id in lastChild)
         }
     }
 }
 
 private fun taskIndent(depth: Int) = if (depth == 0) 0.dp else (4 + depth * 16).dp
 
-private fun DrawScope.branchX(depth: Int): Float {
-    val inset = (taskIndent(depth) + TaskStatusTargetSize / 2).toPx()
-    return if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset
+internal fun DrawScope.branchXFromStart(inset: Dp): Float =
+    if (layoutDirection == LayoutDirection.Ltr) inset.toPx() else size.width - inset.toPx()
+
+private fun DrawScope.branchX(depth: Int) = branchXFromStart(taskIndent(depth) + TaskStatusTargetSize / 2)
+
+internal fun DrawScope.drawBranchToChild(color: Color, parentX: Float, endX: Float, continues: Boolean) {
+    val stroke = 1.dp.toPx()
+    if (continues) {
+        drawLine(color, Offset(parentX, 0f), Offset(parentX, size.height), stroke)
+        drawLine(color, Offset(parentX, center.y), Offset(endX, center.y), stroke)
+    } else {
+        val radius = 4.dp.toPx()
+        val bendX = if (endX < parentX) parentX - radius else parentX + radius
+        val elbow = Path().apply {
+            moveTo(parentX, 0f)
+            lineTo(parentX, center.y - radius)
+            quadraticTo(parentX, center.y, bendX, center.y)
+            lineTo(endX, center.y)
+        }
+        drawPath(elbow, color, style = Stroke(stroke))
+    }
 }
 
-internal fun Modifier.taskListBranch(row: TaskListRow, color: Color): Modifier = drawBehind {
+internal fun DrawScope.drawBranchFromParent(color: Color, x: Float, iconSize: Dp) {
+    val start = center.y + (iconSize / 2 + 3.dp).toPx()
+    drawLine(color, Offset(x, start), Offset(x, size.height), 1.dp.toPx())
+}
+
+internal fun Modifier.taskCardBranch(row: TaskCardRow, color: Color): Modifier = drawBehind {
     val stroke = 1.dp.toPx()
     val nodeX = branchX(row.depth)
     val markerGap = (TaskStatusMarkSize / 2 + 3.dp).toPx()
     val direction = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
+    val parentLane = row.depth - 1
 
     row.continuingLanes.forEach { lane ->
-        val x = branchX(lane)
-        drawLine(color, Offset(x, 0f), Offset(x, size.height), stroke)
-    }
-    if (row.depth > 0) {
-        val parentLane = row.depth - 1
-        val parentX = branchX(parentLane)
-        val endX = nodeX - direction * markerGap
-        if (parentLane in row.continuingLanes) {
-            drawLine(color, Offset(parentX, center.y), Offset(endX, center.y), stroke)
-        } else {
-            val radius = 4.dp.toPx()
-            val elbow = Path().apply {
-                moveTo(parentX, 0f)
-                lineTo(parentX, center.y - radius)
-                quadraticTo(parentX, center.y, parentX + direction * radius, center.y)
-                lineTo(endX, center.y)
-            }
-            drawPath(elbow, color, style = Stroke(stroke))
+        if (lane != parentLane) {
+            val x = branchX(lane)
+            drawLine(color, Offset(x, 0f), Offset(x, size.height), stroke)
         }
     }
+    if (parentLane >= 0) {
+        drawBranchToChild(color, branchX(parentLane), nodeX - direction * markerGap, parentLane in row.continuingLanes)
+    }
     if (row.hasVisibleChildren) {
-        drawLine(color, Offset(nodeX, center.y + markerGap), Offset(nodeX, size.height), stroke)
+        drawBranchFromParent(color, nodeX, TaskStatusMarkSize)
     }
 }
 
-internal fun Modifier.taskListBranchBelowRoot(color: Color): Modifier = drawBehind {
+internal fun Modifier.taskCardBranchBelowRoot(color: Color): Modifier = drawBehind {
     val x = branchX(0)
     drawLine(color, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
 }

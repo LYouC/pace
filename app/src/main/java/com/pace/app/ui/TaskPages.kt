@@ -441,23 +441,20 @@ private fun TodayTaskCard(
             else -> listOf(group.root)
         }
         val rowIds = rows.mapTo(hashSetOf(), Task::id)
-        rows.forEach { task ->
+        taskCardRows(rows, rowIds, tree).forEach { row ->
+            val task = row.task
             val canSelect = task in group.assigned
             val action = plan.actions(task).firstOrNull { it == TodayAction.Enqueue || it == TodayAction.Defer }
             val dragHandle = if (drag != null && action != null && selected == null) {
                 Modifier.todayDragHandle(drag, task, action)
             } else Modifier
-            val depth = tree.ancestorsOf(task).filter { it.id in rowIds }.take(MaxStepIndentation + 1).count()
             TaskSummary(
-                task, plan.date, onOpen, onToggle, tree, plan, onTodayAction, onProgress,
+                row, plan.date, onOpen, onToggle, tree, plan, onTodayAction, onProgress,
                 state.repeating[task.id], onRepeatAction, onShowHistory,
                 onDelete = if (selected == null) { { onDelete(task) } } else null,
-                indentation = depth,
-                showParent = task.parentId !in rowIds,
                 selection = selected?.let { if (canSelect) task.id in it else null },
                 onSelect = { onSelect(task, it) },
                 focusedGroup = focusedGroup,
-                lastInGroup = rows.lastOrNull()?.id == task.id,
                 modifier = if (task.id == focusTaskId) dragHandle.then(returnModifier) else dragHandle,
             )
         }
@@ -520,7 +517,7 @@ internal fun TaskListPage(
         }
     }
     val visibleIds = remember(visible) { visible.mapTo(hashSetOf(), Task::id) }
-    val taskRows = remember(visible, tree, visibleIds) { taskListRows(visible, visibleIds, tree) }
+    val taskRows = remember(visible, tree, visibleIds) { taskCardRows(visible, visibleIds, tree) }
     val selectedIds = management.selected.filter { it in visibleIds }
     LaunchedEffect(visibleIds, state.loaded, state.loadFailed) {
         if (state.loaded && !state.loadFailed) management.selected = management.selected.filter { it in visibleIds }
@@ -620,18 +617,15 @@ internal fun TaskListPage(
             val last = taskRows.getOrNull(index + 1)?.groupId != row.groupId
             Box(taskCardSegment(first, last)) {
                 TaskSummary(
-                    task, state.date, onOpen, onToggle,
+                    row, state.date, onOpen, onToggle,
                     tree, plan, onTodayAction, onProgress,
                     state.repeating[task.id], onRepeatAction, { repeatHistoryTaskId = it.id },
                     onDelete = if (managing) null else { { deletion.request(listOf(task.id)) } },
                     modifier = if (returnTarget?.taskId == task.id) returnModifier else Modifier,
-                    indentation = row.indentation,
-                    showParent = task.parentId !in visibleIds,
                     selection = if (managing) task.id in selectedIds else null,
                     onSelect = { checked ->
                         management.selected = if (checked) selectedIds + task.id else selectedIds - task.id
                     },
-                    listRow = row,
                 )
             }
         }
@@ -829,7 +823,7 @@ private fun taskCardSegment(first: Boolean, last: Boolean): Modifier {
 
 @Composable
 private fun TaskSummary(
-    task: Task,
+    row: TaskCardRow,
     today: LocalDate,
     onOpen: (Task) -> Unit,
     onToggle: (Task, Boolean) -> Unit,
@@ -841,18 +835,15 @@ private fun TaskSummary(
     onRepeatAction: (Task, RepeatAction) -> Unit,
     onShowHistory: (Task) -> Unit,
     onDelete: (() -> Unit)?,
-    indentation: Int,
-    showParent: Boolean,
     modifier: Modifier = Modifier,
     selection: Boolean? = null,
     onSelect: (Boolean) -> Unit = {},
     focusedGroup: Boolean = false,
-    lastInGroup: Boolean = false,
-    listRow: TaskListRow? = null,
 ) {
     var confirmStop by key(today, repeat?.due) { rememberSaveable { mutableStateOf(false) } }
+    val task = row.task
     val kind = if (task.parentId == null) "任务" else "步骤"
-    val parentTitle = if (showParent || indentation > MaxStepIndentation) task.parentId?.let { tree[it]?.title } else null
+    val parentTitle = if (row.showParent) task.parentId?.let { tree[it]?.title } else null
     val locked = selection == null && (tree.hasCompletedAncestor(task) || repeat?.canAct == false)
     val staticRepeat = repeat?.takeIf { selection == null && (it.stopped || !it.canAct && !task.done) }
     val availability = staticRepeat?.let {
@@ -873,14 +864,11 @@ private fun TaskSummary(
     }
     val rowState = if (focusedGroup && task.id == plan.focusedId) "已聚焦" else availability
     val colors = MaterialTheme.colorScheme
-    val depth = indentation.coerceAtMost(MaxStepIndentation)
-    val branch = if (listRow != null || depth == 0) Modifier else Modifier.padding(start = (4 + (depth - 1) * 16).dp)
-        .detailBranch(if (focusedGroup) focusOutline else colors.outlineVariant, last = lastInGroup).padding(start = 16.dp)
-    val listBranch = if (listRow == null) Modifier else Modifier.taskListBranch(listRow, colors.outlineVariant)
-        .padding(start = listRow.startPadding)
-    Column(Modifier.fillMaxWidth().then(branch)) {
+    val depth = row.depth
+    val branchColor = if (focusedGroup) focusOutline else colors.outlineVariant
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().then(listBranch).padding(end = 4.dp),
+            Modifier.fillMaxWidth().taskCardBranch(row, branchColor).padding(start = row.startPadding, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (staticRepeat != null) {
@@ -1022,8 +1010,8 @@ private fun TaskSummary(
         if (selection == null && task.parentId == null) {
             val hasSteps = tree.hasSteps(task)
             if (hasSteps || task.showProgress) {
-                val progressBranch = if (listRow?.hasVisibleChildren == true) {
-                    Modifier.taskListBranchBelowRoot(colors.outlineVariant)
+                val progressBranch = if (row.hasVisibleChildren) {
+                    Modifier.taskCardBranchBelowRoot(branchColor)
                 } else Modifier
                 TaskProgressRow(task.title, tree.percent(task), progressBranch.padding(start = TaskStatusTargetSize, end = 12.dp, bottom = 8.dp)) {
                     if (repeat?.canAct != false && !hasSteps) {
