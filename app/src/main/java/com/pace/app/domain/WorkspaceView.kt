@@ -1,0 +1,36 @@
+package com.pace.app.domain
+
+import java.time.LocalDate
+
+internal class WorkspaceView(
+    private val snapshot: WorkspaceSnapshot,
+    val date: LocalDate,
+) {
+    companion object {
+        fun empty(date: LocalDate) = WorkspaceView(WorkspaceSnapshot(loaded = false), date)
+    }
+
+    private val repeats = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, date)
+    val loaded get() = snapshot.loaded
+    val loadFailed get() = snapshot.loadFailed
+    val repeating = snapshot.tasks.mapNotNull { task -> repeats.status(task)?.let { task.id to it } }.toMap()
+    val tasks = snapshot.tasks.map { task -> repeating[task.id]?.let { task.copy(progress = it.progress) } ?: task }
+    val displayedArrangements = repeats.displayedArrangements()
+    val plan = TodayPlan(tasks, displayedArrangements, date, repeating)
+    val tree get() = plan.tree
+    val repeatHistory = snapshot.repeatEvents.filter { it.completedOn != null }.groupBy(RepeatEvent::taskId)
+    val ordinaryCompletedOn get() = snapshot.ordinaryCompletedOn
+
+    fun status(task: Task) = repeating[task.id]
+    fun completedRounds(taskId: String) = repeats.completed(taskId)
+    fun completedOn(task: Task, due: LocalDate): Boolean =
+        snapshot.tasks.firstOrNull { it.id == task.id }?.done == true ||
+            snapshot.repeatEvents.any { it.taskId == task.id && it.due == due && it.progress == 4 }
+
+    fun savedArrangements() = snapshot.arrangements
+
+    fun preview(change: (WorkspaceDraft) -> WorkspaceDraft): WorkspaceChange {
+        val tasks = describeWorkspaceChanges(snapshot, change(WorkspaceDraft(snapshot)).result())
+        return WorkspaceChange(workspaceFingerprint(snapshot, tasks.map { it.id }), tasks)
+    }
+}

@@ -17,6 +17,7 @@ import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
 import com.pace.app.data.ThemeMode
 import com.pace.app.data.WorkbenchPreferences
+import com.pace.app.domain.Workspace
 import com.pace.app.domain.WorkspaceCalendar
 import java.time.Clock
 import java.time.ZoneId
@@ -36,13 +37,15 @@ class PaceApplication : Application() {
             .addMigrations(AdjustmentGroupsMigration).build()
     }
     internal val calendar by lazy { WorkspaceCalendar(Clock.systemUTC()) { announcedZone ?: ZoneId.systemDefault() } }
-    internal val workspace by lazy { RoomWorkspace(database, calendar, CoroutineScope(SupervisorJob() + Dispatchers.IO)) }
+    internal val workspace by lazy {
+        Workspace(RoomWorkspace(database, CoroutineScope(SupervisorJob() + Dispatchers.IO)), calendar::today)
+    }
     internal val workbench by lazy {
         WorkbenchPreferences(getSharedPreferences("workbench", MODE_PRIVATE), ::applyTheme)
     }
     internal val agent by lazy {
         AgentCoordinator(
-            RoomChatStore(database, workspace), workspace, calendar, workbench, FakeModelTransport(fragmentDelayMillis = 350),
+            RoomChatStore(database), workspace, calendar, workbench, FakeModelTransport(fragmentDelayMillis = 350),
             modelSettings, BuildConfig.DEBUG,
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             captureModelRequests = BuildConfig.DEBUG,

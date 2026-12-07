@@ -1,18 +1,5 @@
-package com.pace.app.data
+package com.pace.app.domain
 
-import com.pace.app.domain.Arrangement
-import com.pace.app.domain.InvalidTask
-import com.pace.app.domain.RepeatAction
-import com.pace.app.domain.RepeatPlan
-import com.pace.app.domain.Task
-import com.pace.app.domain.TaskDeletionRequest
-import com.pace.app.domain.TaskEdit
-import com.pace.app.domain.TaskError
-import com.pace.app.domain.TaskReference
-import com.pace.app.domain.TaskResult
-import com.pace.app.domain.TaskTree
-import com.pace.app.domain.TodayAction
-import com.pace.app.domain.TodayPlan
 import java.time.LocalDate
 
 internal suspend fun setTodaySkipped(

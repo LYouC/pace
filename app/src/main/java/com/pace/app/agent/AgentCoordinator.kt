@@ -6,8 +6,7 @@ import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.SessionRow
 import com.pace.app.data.WorkbenchPreferences
-import com.pace.app.data.WorkspaceRepository
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.Workspace
 import com.pace.app.domain.WorkspaceCalendar
 import com.pace.app.domain.InvalidTask
 import kotlinx.coroutines.CancellationException
@@ -43,7 +42,7 @@ private const val PreviewChunkLength = 1_200
 
 internal class AgentCoordinator(
     private val store: RoomChatStore,
-    private val workspace: WorkspaceRepository,
+    private val workspace: Workspace,
     private val calendar: WorkspaceCalendar,
     private val workbench: WorkbenchPreferences,
     private val transport: ModelTransport,
@@ -145,14 +144,16 @@ internal class AgentCoordinator(
         }
     }
 
-    fun decideGroup(version: ProposalVersion, accept: Boolean) = safely { store.decideGroup(version, accept) }
+    fun decideGroup(version: ProposalVersion, accept: Boolean) = safely { store.decideGroup(version, accept, workspace::confirmAgentProposal) }
 
     fun cancel() {
         turn?.cancel()
     }
 
-    private fun context(snapshot: WorkspaceSnapshot, focusedId: String?, query: String = "") =
-        AgentContext(snapshot, calendar.now(), focusedId, workbench.energy.value, workbench.preference.value, query)
+    private suspend fun context(focusedId: String?, query: String = ""): AgentContext {
+        val now = calendar.now()
+        return AgentContext(workspace.read(now.toLocalDate()), now, focusedId, workbench.energy.value, workbench.preference.value, query)
+    }
 
     suspend fun previewContext(sessionId: String, input: String): List<String>? {
         if (active.value != sessionId) return null
@@ -160,11 +161,10 @@ internal class AgentCoordinator(
         val draft = input.trim()
         return try {
             val preview = withContext(Dispatchers.Default) {
-                val snapshot = workspace.readSnapshot()
                 val conversation = store.context(sessionId, AgentConversationContext.MessageLimit - 1)
                     ?: return@withContext null
                 buildString {
-                    append(context(snapshot, focus, draft).text())
+                    append(context(focus, draft).text())
                     if (conversation.pending.isNotEmpty()) {
                         appendLine("\n待确认调整")
                         conversation.pending.forEach { appendLine("${it.taskTitle}\n${it.scope}") }
@@ -201,7 +201,7 @@ internal class AgentCoordinator(
         }
         val focus = focusedTaskId
         val checkTodayWork: (suspend () -> Boolean)? = if (optimize) {
-            { withContext(Dispatchers.Default) { context(workspace.readSnapshot(), focus).hasTodayWork } }
+            { withContext(Dispatchers.Default) { context(focus).hasTodayWork } }
         } else null
         return launchTurn(sessionId, clearDraft = !optimize, checkTodayWork = checkTodayWork) {
             store.beginTurn(sessionId, message, optimize, focus).also {
@@ -238,10 +238,7 @@ internal class AgentCoordinator(
                 withContext(NonCancellable) { sessionWrites.withLock { request = open() } }
                 currentCoroutineContext().ensureActive()
                 val current = request ?: return@launch
-                val (snapshot, context) = withContext(Dispatchers.Default) {
-                    val snapshot = workspace.readSnapshot()
-                    snapshot to context(snapshot, current.focusedTaskId, current.text)
-                }
+                val context = withContext(Dispatchers.Default) { context(current.focusedTaskId, current.text) }
                 val started = TimeSource.Monotonic.markNow()
                 val result = withTimeout(TurnTimeoutMillis) {
                     val credentials = modelSettings.credentials()
@@ -252,7 +249,7 @@ internal class AgentCoordinator(
                         val text = collectAnswer(current)
                         val proposal = if (current.optimize) context.demoProposal()?.let { (actions, reason) ->
                             AgentChangeProposal.preview(
-                                snapshot, context.date, actions,
+                                context.workspace, actions,
                                 ProposalVersion("${current.id}/demo", current.id), null, reason,
                             )
                         } else null
@@ -265,7 +262,7 @@ internal class AgentCoordinator(
                         retryModel(current, started) {
                             withContext(Dispatchers.Default) {
                                 tools.respond(
-                                    credentials, current, snapshot, context, conversation,
+                                    credentials, current, context, conversation,
                                     readConversation = { before, limit -> store.earlierMessages(current.sessionId, before, limit) },
                                     onPreview = { preview -> runningState.value = RunningTurn(current.sessionId, preview) },
                                     onRequest = onRequest,

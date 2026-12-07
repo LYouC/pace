@@ -1,7 +1,7 @@
 package com.pace.app
 
 import com.pace.app.data.InMemoryWorkspace
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
@@ -29,10 +29,10 @@ class TaskTreeTest {
     @Test
     fun invalidStepLeavesWholeEditUnchanged() = runBlocking {
         val workspace = InMemoryWorkspace()
-        assertEquals(TaskResult.Saved, workspace.editTask(newTask("报告", listOf("核对数据"))))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(newTask("报告", listOf("核对数据"))))
         val original = workspace.snapshot.value
         val root = original.tasks.first()
-        val result = workspace.editTask(
+        val result = workspace.operations.editTask(
             newTask("周报", listOf("整理表格", "字".repeat(201))).copy(task = root.reference),
         )
 
@@ -43,28 +43,28 @@ class TaskTreeTest {
     @Test
     fun completedTaskCanStillAddDirectSteps() = runBlocking {
         val workspace = InMemoryWorkspace()
-        workspace.editTask(newTask("报告", listOf("核对数据")))
-        workspace.setTaskCompleted(workspace.snapshot.value.tasks.first().reference, true)
+        workspace.operations.editTask(newTask("报告", listOf("核对数据")))
+        workspace.operations.setTaskCompleted(workspace.snapshot.value.tasks.first().reference, true)
         val root = workspace.snapshot.value.tasks.first()
-        assertEquals(TaskResult.Saved, workspace.editTask(newTask(root.title, listOf("核对来源")).copy(task = root.reference)))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(newTask(root.title, listOf("核对来源")).copy(task = root.reference)))
         val child = workspace.snapshot.value.tasks.last()
 
         assertEquals(root.id, child.parentId)
         assertTrue(workspace.snapshot.value.tasks.all { it.done })
         assertEquals(
             TaskResult.Failed(TaskError.ParentCompleted),
-            workspace.setTaskCompleted(child.reference, false),
+            workspace.operations.setTaskCompleted(child.reference, false),
         )
     }
 
     @Test
     fun addingStepsToAStepRejectsTheEntireEdit() = runBlocking {
         val workspace = InMemoryWorkspace()
-        workspace.editTask(newTask("报告", listOf("核对数据")))
+        workspace.operations.editTask(newTask("报告", listOf("核对数据")))
         val original = workspace.snapshot.value
         val child = original.tasks.last()
         val edit = newTask("修改名称", listOf("核对来源")).copy(task = child.reference)
-        assertEquals(TaskResult.Failed(TaskError.StepNestingUnavailable), workspace.editTask(edit))
+        assertEquals(TaskResult.Failed(TaskError.StepNestingUnavailable), workspace.operations.editTask(edit))
         assertEquals(original, workspace.snapshot.value)
     }
 
@@ -74,13 +74,13 @@ class TaskTreeTest {
         val child = Task("step", "核对数据", parentId = root.id, progress = 4)
         val grandchild = Task("legacy", "核对来源", parentId = child.id, progress = 4)
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = listOf(root, child, grandchild)))
-        assertEquals(TaskResult.Saved, workspace.editTask(newTask("核对新来源", emptyList()).copy(task = grandchild.reference)))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(newTask("核对新来源", emptyList()).copy(task = grandchild.reference)))
         assertEquals(child.id, workspace.snapshot.value.tasks.last().parentId)
-        workspace.setTaskCompleted(workspace.snapshot.value.tasks.first().reference, false)
+        workspace.operations.setTaskCompleted(workspace.snapshot.value.tasks.first().reference, false)
         assertFalse(workspace.snapshot.value.tasks.any { it.done })
         val branch = workspace.snapshot.value.tasks.first { it.id == child.id }
         val request = TaskTree(workspace.snapshot.value.tasks).deletionRequest(branch.reference)
-        assertEquals(setOf(branch.id, grandchild.id), workspace.deleteTasks(listOf(request)).removedIds.toSet())
+        assertEquals(setOf(branch.id, grandchild.id), workspace.operations.deleteTasks(listOf(request)).removedIds.toSet())
         assertEquals(listOf("报告"), workspace.snapshot.value.tasks.map { it.title })
     }
 
@@ -88,13 +88,13 @@ class TaskTreeTest {
     fun concurrentEditsAndRetriedCreationDoNotDuplicateSteps() = runBlocking {
         val workspace = InMemoryWorkspace()
         val creation = newTask("报告", listOf("原步骤"))
-        workspace.editTask(creation)
-        workspace.editTask(creation)
+        workspace.operations.editTask(creation)
+        workspace.operations.editTask(creation)
         val root = workspace.snapshot.value.tasks.first()
         val edit = newTask("报告", listOf("补充步骤")).copy(task = root.reference)
 
-        assertEquals(TaskResult.Saved, workspace.editTask(edit))
-        assertEquals(TaskResult.Failed(TaskError.Changed), workspace.editTask(edit))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit))
+        assertEquals(TaskResult.Failed(TaskError.Changed), workspace.operations.editTask(edit))
         assertEquals(listOf("报告", "原步骤", "补充步骤"), workspace.snapshot.value.tasks.map { it.title })
     }
 

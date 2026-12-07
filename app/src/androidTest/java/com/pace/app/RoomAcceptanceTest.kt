@@ -5,13 +5,14 @@ import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.agent.PreparedTurn
 import com.pace.app.agent.RequestState
-import com.pace.app.data.DeleteTasksResult
-import com.pace.app.data.DetailAction
-import com.pace.app.data.DetailActionResult
+import com.pace.app.domain.DeleteTasksResult
+import com.pace.app.domain.DetailAction
+import com.pace.app.domain.DetailActionResult
 import com.pace.app.data.PaceDatabase
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.Workspace
+import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.RepeatPlan
 import com.pace.app.domain.RepeatRule
@@ -51,15 +52,17 @@ class RoomAcceptanceTest {
     private val calendar = WorkspaceCalendar(clock) { zone }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var database: PaceDatabase
-    private lateinit var workspace: RoomWorkspace
+    private lateinit var storage: RoomWorkspace
+    private lateinit var workspace: Workspace
     private lateinit var chats: RoomChatStore
 
     @Before
     fun openDatabase() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         database = Room.inMemoryDatabaseBuilder(context, PaceDatabase::class.java).build()
-        workspace = RoomWorkspace(database, calendar, scope)
-        chats = RoomChatStore(database, workspace)
+        storage = RoomWorkspace(database, scope)
+        workspace = Workspace(storage, calendar::today)
+        chats = RoomChatStore(database)
     }
 
     @After
@@ -164,7 +167,7 @@ class RoomAcceptanceTest {
         val blocked = create("blocked", "写入失败")
         val removed = create("removed", "可以删除")
         val changed = create("changed", "已有更新")
-        val stored = workspace.readSnapshot()
+        val stored = storage.readSnapshot()
         val tree = TaskTree(stored.tasks)
         val requests = listOf(removed, blocked, changed).map { tree.deletionRequest(it.reference) }
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(changed.reference, true))
@@ -182,7 +185,7 @@ class RoomAcceptanceTest {
         val result = workspace.deleteTasks(requests)
         assertEquals(listOf(removed.id), result.removedIds)
         assertEquals(listOf(TaskError.Storage, TaskError.Changed), result.errors)
-        val after = workspace.readSnapshot()
+        val after = storage.readSnapshot()
         assertEquals(setOf(blocked.id, changed.id), after.tasks.map(Task::id).toSet())
         assertTrue(after.tasks.single { it.id == changed.id }.done)
         assertEquals(listOf(blocked.id), after.arrangements.map { it.taskId })
@@ -196,38 +199,38 @@ class RoomAcceptanceTest {
             initial.reference, initial.title, "保留的说明", null, null, null, listOf("核对材料", "整理提纲"),
         )))
         fun WorkspaceSnapshot.task(id: String) = tasks.single { it.id == id }
-        val before = workspace.readSnapshot()
+        val before = storage.readSnapshot()
         val check = before.tasks.single { it.title == "核对材料" }
         val outline = before.tasks.single { it.title == "整理提纲" }
         assertEquals(TaskResult.Saved, workspace.setProgress(check.reference, 4))
-        assertEquals(mapOf(check.id to wednesday), workspace.readSnapshot().ordinaryCompletedOn)
+        assertEquals(mapOf(check.id to wednesday), storage.readSnapshot().ordinaryCompletedOn)
 
         zone = ZoneId.of("Asia/Shanghai")
-        val child = workspace.readSnapshot().task(check.id)
+        val child = storage.readSnapshot().task(check.id)
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(child.reference, true))
-        assertEquals(wednesday, workspace.readSnapshot().ordinaryCompletedOn[check.id])
-        val report = workspace.readSnapshot().task(initial.id)
+        assertEquals(wednesday, storage.readSnapshot().ordinaryCompletedOn[check.id])
+        val report = storage.readSnapshot().task(initial.id)
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(report.reference, true))
-        val complete = workspace.readSnapshot()
+        val complete = storage.readSnapshot()
         assertTrue(complete.task(outline.id).done)
         assertEquals(mapOf(check.id to wednesday, report.id to thursday), complete.ordinaryCompletedOn)
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(complete.task(report.id).reference, false))
-        assertTrue(workspace.readSnapshot().ordinaryCompletedOn.isEmpty())
+        assertTrue(storage.readSnapshot().ordinaryCompletedOn.isEmpty())
 
-        val reset = workspace.readSnapshot().task(check.id)
+        val reset = storage.readSnapshot().task(check.id)
         assertEquals(TaskResult.Saved, workspace.editTask(TaskEdit(
             reset.reference, reset.title, "复核完成", null, null, null, emptyList(), progress = 4,
         )))
-        assertEquals(mapOf(check.id to thursday), workspace.readSnapshot().ordinaryCompletedOn)
-        val open = workspace.readSnapshot().task(report.id)
+        assertEquals(mapOf(check.id to thursday), storage.readSnapshot().ordinaryCompletedOn)
+        val open = storage.readSnapshot().task(report.id)
         assertEquals(TaskResult.Saved, workspace.editTask(TaskEdit(
             open.reference, open.title, open.description, null, null, null, emptyList(),
             repeatRule = RepeatRule(RepeatFrequency.Daily),
         )))
-        val repeated = workspace.readSnapshot()
+        val repeated = storage.readSnapshot()
         assertTrue(repeated.ordinaryCompletedOn.isEmpty())
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(repeated.task(report.id).reference, true, thursday))
-        val round = workspace.readSnapshot()
+        val round = storage.readSnapshot()
         assertTrue(round.ordinaryCompletedOn.isEmpty())
         assertEquals(thursday, round.repeatEvents.single { it.taskId == report.id }.completedOn)
     }
@@ -240,12 +243,13 @@ class RoomAcceptanceTest {
             val fresh = Room.databaseBuilder(context, PaceDatabase::class.java, name).build()
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
-                val room = RoomWorkspace(fresh, calendar, scope)
-                assertTrue(room.readSnapshot().tasks.isEmpty())
+                val freshStorage = RoomWorkspace(fresh, scope)
+                val room = Workspace(freshStorage, calendar::today)
+                assertTrue(freshStorage.readSnapshot().tasks.isEmpty())
                 assertEquals(TaskResult.Saved, room.editTask(
                     TaskEdit(null, "报告", "背景", null, null, null, listOf("核对材料"), newTaskId = "report"),
                 ))
-                val chat = RoomChatStore(fresh, room)
+                val chat = RoomChatStore(fresh)
                 val session = chat.newSession()
                 chat.saveDraft(session.id, "继续核对")
             } finally {
@@ -269,7 +273,7 @@ class RoomAcceptanceTest {
     @Test
     fun conversationOrderAndRetryFollowWritesWhenTheWallClockMovesBack() = runBlocking {
         var now = Instant.parse("2026-12-09T15:00:00Z")
-        val store = RoomChatStore(database, workspace) { now }
+        val store = RoomChatStore(database) { now }
         val session = store.newSession()
         val first = requireNotNull(store.beginTurn(session.id, "先前失败", false, null))
         store.endTurn(first, RequestState.Failed)
@@ -311,6 +315,6 @@ class RoomAcceptanceTest {
         return readWorkspace().tasks.single { it.id == id }
     }
 
-    private suspend fun readWorkspace(): WorkspaceSnapshot = workspace.readSnapshot()
+    private suspend fun readWorkspace(): WorkspaceSnapshot = storage.readSnapshot()
 
 }

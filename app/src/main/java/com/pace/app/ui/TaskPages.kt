@@ -45,7 +45,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -54,7 +53,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,7 +107,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pace.app.R
 import com.pace.app.displayLabel
-import com.pace.app.data.DeleteTasksResult
+import com.pace.app.domain.DeleteTasksResult
 import com.pace.app.data.Energy
 import com.pace.app.data.statusLabel
 import com.pace.app.domain.Arrangement as TaskArrangement
@@ -356,26 +354,30 @@ private fun TodayTaskCard(
     onShowHistory: (Task) -> Unit,
 ) {
     val focusedGroup = group.root.id == plan.focusedId
-    TaskCardFrame(focusedGroup, dropHighlighted) {
-        val rows = if (selected == null) group.rows else group.rows.filter { it in group.assigned }
-        val rowIds = rows.mapTo(hashSetOf(), Task::id)
-        taskCardRows(rows, rowIds, tree).forEach { row ->
-            val task = row.task
-            val canSelect = task in group.assigned
-            val action = plan.actions(task).firstOrNull { it == TodayAction.Enqueue || it == TodayAction.Defer }
-            val canDrag = action == TodayAction.Enqueue || action == TodayAction.Defer && plan.willShowInRecent(task)
-            val dragHandle = if (drag != null && action != null && canDrag && selected == null) {
-                Modifier.todayDragHandle(drag, task, action)
-            } else Modifier
-            TaskSummary(
-                row, plan.date, onOpen, onToggle, tree, plan, onTodayAction, onProgress,
-                state.repeating[task.id], onRepeatAction, onShowHistory,
-                onDelete = if (selected == null) { { onDelete(task) } } else null,
-                selection = selected?.let { if (canSelect) task.id in it else null },
-                onSelect = { onSelect(task, it) },
-                focusedGroup = focusedGroup,
-                modifier = if (task.id == focusTaskId) dragHandle.then(returnModifier) else dragHandle,
-            )
+    val rows = if (selected == null) group.rows else group.rows.filter { it in group.assigned }
+    val rowIds = rows.mapTo(hashSetOf(), Task::id)
+    val cardRows = taskCardRows(rows, rowIds, tree)
+    Column {
+        cardRows.forEachIndexed { index, row ->
+            key(row.task.id) {
+                val task = row.task
+                val canSelect = task in group.assigned
+                val action = plan.actions(task).firstOrNull { it == TodayAction.Enqueue || it == TodayAction.Defer }
+                val canDrag = action == TodayAction.Enqueue || action == TodayAction.Defer && plan.willShowInRecent(task)
+                val dragHandle = if (drag != null && action != null && canDrag && selected == null) {
+                    Modifier.todayDragHandle(drag, task, action)
+                } else Modifier
+                TaskCardItem(
+                    row, plan.date, onOpen, onToggle, tree, plan, onTodayAction, onProgress,
+                    state.repeating[task.id], onRepeatAction, onShowHistory,
+                    first = index == 0, last = index == cardRows.lastIndex, highlighted = dropHighlighted,
+                    onDelete = if (selected == null) { { onDelete(task) } } else null,
+                    selection = selected?.let { if (canSelect) task.id in it else null },
+                    onSelect = { onSelect(task, it) },
+                    focusedGroup = focusedGroup,
+                    modifier = if (task.id == focusTaskId) dragHandle.then(returnModifier) else dragHandle,
+                )
+            }
         }
     }
 }
@@ -529,19 +531,19 @@ internal fun TaskListPage(
             val task = row.task
             val first = taskRows.getOrNull(index - 1)?.groupId != row.groupId
             val last = taskRows.getOrNull(index + 1)?.groupId != row.groupId
-            Box(taskCardSegment(first, last)) {
-                TaskSummary(
-                    row, state.date, onOpen, onToggle,
-                    tree, plan, onTodayAction, onProgress,
-                    state.repeating[task.id], onRepeatAction, { repeatHistoryTaskId = it.id },
-                    onDelete = if (managing) null else { { deletion.request(listOf(task.id)) } },
-                    modifier = if (returnTarget?.taskId == task.id) returnModifier else Modifier,
-                    selection = if (managing) task.id in selectedIds else null,
-                    onSelect = { checked ->
-                        management.selected = if (checked) selectedIds + task.id else selectedIds - task.id
-                    },
-                )
-            }
+            TaskCardItem(
+                row, state.date, onOpen, onToggle,
+                tree, plan, onTodayAction, onProgress,
+                state.repeating[task.id], onRepeatAction, { repeatHistoryTaskId = it.id },
+                first = first, last = last,
+                cardModifier = Modifier.padding(top = if (first) 8.dp else 0.dp),
+                onDelete = if (managing) null else { { deletion.request(listOf(task.id)) } },
+                modifier = if (returnTarget?.taskId == task.id) returnModifier else Modifier,
+                selection = if (managing) task.id in selectedIds else null,
+                onSelect = { checked ->
+                    management.selected = if (checked) selectedIds + task.id else selectedIds - task.id
+                },
+            )
         }
         item { Spacer(Modifier.height(72.dp)) }
     }
@@ -653,30 +655,20 @@ internal fun EmptyPanel(title: String, action: String? = null, hint: String? = n
     }
 }
 
-@Composable
-private fun TaskCardFrame(focused: Boolean = false, highlighted: Boolean = false, content: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = if (focused) colors.primaryContainer else colors.surface),
-        border = BorderStroke(1.dp, when {
-            highlighted -> colors.primary
-            focused -> focusOutline
-            else -> colors.outlineVariant
-        }),
-    ) { content() }
-}
-
 // Keep each row in the lazy list while drawing one continuous outline for the visible branch.
 @Composable
-private fun taskCardSegment(first: Boolean, last: Boolean): Modifier {
+private fun taskCardSegment(first: Boolean, last: Boolean, focused: Boolean, highlighted: Boolean): Modifier {
     val colors = MaterialTheme.colorScheme
     val top = if (first) 12.dp else 0.dp
     val bottom = if (last) 12.dp else 0.dp
     val shape = RoundedCornerShape(top, top, bottom, bottom)
-    return Modifier.fillMaxWidth().padding(top = if (first) 8.dp else 0.dp)
-        .clip(shape).background(colors.surface).drawBehind {
+    val outline = when {
+        highlighted -> colors.primary
+        focused -> focusOutline
+        else -> colors.outlineVariant
+    }
+    return Modifier.fillMaxWidth().clip(shape)
+        .background(if (focused) colors.primaryContainer else colors.surface).drawBehind {
             val stroke = 1.dp.toPx()
             val left = stroke / 2
             val right = size.width - left
@@ -701,12 +693,12 @@ private fun taskCardSegment(first: Boolean, last: Boolean): Modifier {
                 }
                 lineTo(left, topRadius)
             }
-            drawPath(border, colors.outlineVariant, style = Stroke(stroke))
+            drawPath(border, outline, style = Stroke(stroke))
         }
 }
 
 @Composable
-private fun TaskSummary(
+private fun TaskCardItem(
     row: TaskCardRow,
     today: LocalDate,
     onOpen: (Task) -> Unit,
@@ -718,6 +710,10 @@ private fun TaskSummary(
     repeat: RepeatStatus?,
     onRepeatAction: (Task, RepeatAction) -> Unit,
     onShowHistory: (Task) -> Unit,
+    first: Boolean,
+    last: Boolean,
+    highlighted: Boolean = false,
+    cardModifier: Modifier = Modifier,
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
     selection: Boolean? = null,
@@ -750,7 +746,7 @@ private fun TaskSummary(
     val colors = MaterialTheme.colorScheme
     val depth = row.depth
     val branchColor = if (focusedGroup) focusOutline else colors.outlineVariant
-    Column(Modifier.fillMaxWidth()) {
+    Column(cardModifier.then(taskCardSegment(first, last, focusedGroup, highlighted))) {
         Row(
             Modifier.fillMaxWidth().taskCardBranch(row, branchColor).padding(start = row.startPadding, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

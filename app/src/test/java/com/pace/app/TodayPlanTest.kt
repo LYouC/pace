@@ -1,7 +1,7 @@
 package com.pace.app
 
 import com.pace.app.data.InMemoryWorkspace
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.Arrangement
 import com.pace.app.domain.RepeatAction
 import com.pace.app.domain.RepeatFrequency
@@ -67,14 +67,14 @@ class TodayPlanTest {
             .single().assigned.contains(task))
 
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = tasks, arrangements = arrangements), today = { date })
-        assertEquals(TaskResult.Saved, workspace.changeToday(task.reference, date, TodayAction.Defer))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(task.reference, date, TodayAction.Defer))
         val deferredSnapshot = workspace.readSnapshot()
         val deferredPlan = TodayPlan(deferredSnapshot.tasks, deferredSnapshot.arrangements, date)
         assertTrue(deferredPlan.pendingGroups.none { task in it.assigned })
         assertEquals(listOf(task), deferredPlan.recentGroups.single().assigned)
         assertTrue(TodayPlan(listOf(task), deferredSnapshot.arrangements - future, date.plusDays(1)).pendingGroups.isEmpty())
 
-        assertEquals(TaskResult.Saved, workspace.changeToday(task.reference, date, TodayAction.Enqueue))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(task.reference, date, TodayAction.Enqueue))
         val result = workspace.readSnapshot()
         assertEquals(arrangements.toSet(), result.arrangements.filter { it.date != date }.toSet())
         assertEquals(task, result.tasks.single { it.id == task.id })
@@ -83,7 +83,7 @@ class TodayPlanTest {
         val updated = TodayPlan(result.tasks, result.arrangements, date)
         assertEquals(today, updated.arrangement(task))
         assertTrue(TodayAction.Enqueue !in updated.actions(task))
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(task.reference, true))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(task.reference, true))
         val completed = workspace.readSnapshot()
         assertTrue(TodayPlan(completed.tasks, completed.arrangements, date.plusDays(1)).pendingGroups.isEmpty())
     }
@@ -101,14 +101,14 @@ class TodayPlanTest {
             ),
             today = { date },
         )
-        assertEquals(TaskResult.Saved, workspace.changeToday(step.reference, date, TodayAction.Later))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(step.reference, date, TodayAction.Later))
         val snapshot = workspace.readSnapshot()
         val plan = TodayPlan(snapshot.tasks, snapshot.arrangements, date)
         assertEquals(listOf(current, step), plan.pendingGroups.map(TodayGroup::root))
         assertEquals(earlier.date, plan.arrangement(step)?.date)
         assertEquals(earlier.scope, plan.arrangement(step)?.scope)
         assertTrue(snapshot.arrangements.none { it.taskId == step.id && it.date == date })
-        assertEquals(TaskResult.Saved, workspace.changeToday(step.reference, date, TodayAction.Focus))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(step.reference, date, TodayAction.Focus))
         val focused = workspace.readSnapshot()
         assertEquals(step.id, TodayPlan(focused.tasks, focused.arrangements, date).focusedId)
     }
@@ -132,17 +132,17 @@ class TodayPlanTest {
             today = { date },
         )
 
-        assertEquals(TaskResult.Saved, workspace.changeToday(task.reference, date, TodayAction.Defer))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(task.reference, date, TodayAction.Defer))
         val deferred = workspace.snapshot.value
         assertEquals(listOf(task, child), TodayPlan(deferred.tasks, deferred.arrangements, date).recentGroups.single().assigned)
-        assertEquals(TaskResult.Saved, workspace.changeToday(task.reference, date, TodayAction.Enqueue))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(task.reference, date, TodayAction.Enqueue))
         val restored = workspace.snapshot.value.arrangements
         assertEquals(listOf(other.id, task.id, child.id), restored.filter { it.date == date }.sortedBy { it.position }.map { it.taskId })
         assertEquals(listOf("整理初稿", "核对三条数据"), restored.filter { it.date == date && it.taskId != other.id }.map { it.scope })
         assertTrue(future in restored)
         assertEquals(
             TaskResult.Failed(TaskError.DateChanged),
-            workspace.changeToday(task.reference, date.minusDays(1), TodayAction.Defer),
+            workspace.operations.changeToday(task.reference, date.minusDays(1), TodayAction.Defer),
         )
     }
 
@@ -160,9 +160,9 @@ class TodayPlanTest {
             val future = Arrangement(date.plusDays(1), root.id, 0, "最终检查")
             val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = tasks, arrangements = today + future), today = { date })
 
-            assertEquals(TaskResult.Saved, workspace.changeToday(held.reference, date, TodayAction.Defer))
-            assertEquals(TaskResult.Saved, workspace.changeToday(root.reference, date, TodayAction.Defer))
-            assertEquals(TaskResult.Saved, workspace.changeToday(root.reference, date, TodayAction.Enqueue))
+            assertEquals(TaskResult.Saved, workspace.operations.changeToday(held.reference, date, TodayAction.Defer))
+            assertEquals(TaskResult.Saved, workspace.operations.changeToday(root.reference, date, TodayAction.Defer))
+            assertEquals(TaskResult.Saved, workspace.operations.changeToday(root.reference, date, TodayAction.Enqueue))
 
             val restored = workspace.readSnapshot().arrangements.associateBy { it.date to it.taskId }
             assertEquals(listOf(held.id, nested.id), restored.values.filter { it.deferred }.sortedBy { it.position }.map { it.taskId })
@@ -172,7 +172,7 @@ class TodayPlanTest {
             assertEquals(today.associate { it.taskId to it.scope }, restored.values.filter { it.date == date }.associate { it.taskId to it.scope })
             assertEquals(future, restored[future.date to future.taskId])
 
-            assertEquals(TaskResult.Saved, workspace.changeToday(held.reference, date, TodayAction.Enqueue))
+            assertEquals(TaskResult.Saved, workspace.operations.changeToday(held.reference, date, TodayAction.Enqueue))
             val requeued = workspace.readSnapshot().arrangements.filter { it.date == date }.sortedBy { it.position }
             assertEquals(listOf(root.id, active.id, held.id, nested.id), requeued.map { it.taskId })
             assertTrue(requeued.none { it.deferred || it.deferredByTaskId != null })
@@ -216,14 +216,14 @@ class TodayPlanTest {
             today = { date },
         )
 
-        assertEquals(TaskResult.Saved, workspace.changeToday(check.reference, date, TodayAction.Focus))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(check.reference, date, TodayAction.Focus))
         val before = workspace.readSnapshot()
         val single = TodayPlan(before.tasks, before.arrangements, date)
         assertEquals(check.id, single.focusedId)
         assertEquals(listOf(check, other), single.pendingGroups.map { it.root })
         assertEquals(listOf(report), single.recentGroups.single().rows)
 
-        assertEquals(TaskResult.Saved, workspace.changeToday(report.reference, date, TodayAction.Enqueue))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(report.reference, date, TodayAction.Enqueue))
         val grouped = workspace.readSnapshot()
         val plan = TodayPlan(grouped.tasks, grouped.arrangements, date)
         assertEquals(report.id, plan.focusedId)
@@ -231,7 +231,7 @@ class TodayPlanTest {
         assertEquals(listOf(report, check), plan.pendingGroups.first().rows)
         assertTrue(plan.recentGroups.isEmpty())
 
-        assertEquals(TaskResult.Saved, workspace.changeToday(report.reference, date, TodayAction.Focus))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(report.reference, date, TodayAction.Focus))
         val cleared = workspace.readSnapshot()
         assertEquals(grouped.arrangements.map { it.copy(focused = false) }.toSet(), cleared.arrangements.toSet())
         val unfocused = TodayPlan(cleared.tasks, cleared.arrangements, date)
@@ -255,10 +255,10 @@ class TodayPlanTest {
             today = { date },
         )
 
-        assertEquals(TaskResult.Saved, workspace.changeToday(repeat.reference, date, TodayAction.Focus))
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(repeat.reference, date, RepeatAction.Skip))
-        assertEquals(TaskResult.Saved, workspace.changeToday(other.reference, date, TodayAction.Focus))
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(repeat.reference, date, RepeatAction.UndoSkip))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(repeat.reference, date, TodayAction.Focus))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(repeat.reference, date, RepeatAction.Skip))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(other.reference, date, TodayAction.Focus))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(repeat.reference, date, RepeatAction.UndoSkip))
 
         val snapshot = workspace.readSnapshot()
         val repeats = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, date)

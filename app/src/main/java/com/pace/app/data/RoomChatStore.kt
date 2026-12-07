@@ -17,7 +17,7 @@ import com.pace.app.agent.MessageRole
 import com.pace.app.agent.ModelFailure
 import com.pace.app.agent.PreparedTurn
 import com.pace.app.agent.ProposalVersion
-import com.pace.app.agent.ProposedTask
+import com.pace.app.domain.ProposedTask
 import com.pace.app.agent.RequestState
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.TaskError
@@ -200,7 +200,6 @@ internal interface ChatDao {
 
 internal class RoomChatStore(
     private val db: PaceDatabase,
-    private val workspace: RoomWorkspace,
     private val wallTime: () -> Instant = Instant::now,
 ) {
     private val dao = db.chatDao()
@@ -326,7 +325,11 @@ internal class RoomChatStore(
         })
     }
 
-    suspend fun decideGroup(version: ProposalVersion, accept: Boolean) = db.withTransaction {
+    suspend fun decideGroup(
+        version: ProposalVersion,
+        accept: Boolean,
+        apply: suspend (AdjustmentGroupRow, List<CardRow>) -> TaskResult,
+    ) = db.withTransaction {
         val group = dao.adjustmentGroup(version.id) ?: return@withTransaction
         if (group.version != version) return@withTransaction
         val cards = dao.groupCards(group.id)
@@ -334,7 +337,7 @@ internal class RoomChatStore(
                 it.status != CardStatus.Pending.name || it.groupRevision != version.revision
             }) return@withTransaction
         if (accept) {
-            val result = workspace.confirmProposal(group, cards)
+            val result = apply(group, cards)
             if (result is TaskResult.Failed) {
                 cards.forEach { dao.setCardStatus(it.id, CardStatus.Pending.name, result.error.name) }
                 return@withTransaction

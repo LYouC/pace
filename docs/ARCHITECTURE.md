@@ -34,17 +34,17 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 
 应用装配由 `PaceApplication` 集中完成，手动创建数据库、仓库、设备日历、设置存储与 Agent 协调器。`MainActivity` 将应用依赖接入 Compose 和 ViewModel。装配及构建入口见[应用说明](../app/README.md)。
 
-- **UI** 通过 ViewModel 读取工作区状态并提交操作。导航、草稿和交互反馈由 UI 管理，任务与会话操作交给工作区仓库或 Agent 协调器。
-- **领域** 使用纯 Kotlin 表达任务树、预计日期、今日安排、重复轮次和进度，设备日期通过 `WorkspaceCalendar` 提供。UI 操作和 Agent 命令复用同一套业务计算。
-- **数据** 通过 `WorkspaceRepository` 暴露工作区快照与任务写入入口。Room 实现负责事务、持久化及发布最新状态。会话由 `RoomChatStore` 管理。
-- **Agent** 读取工作区和会话，组织模型请求并预演工具动作。Agent 依赖数据层读取和提交，数据层在落库时调用 Agent 命令校验，再复用领域规则。
+- **UI** 通过 `TodayViewModel` 订阅 `Workspace` 的工作区查询并提交任务命令。今日任务和所有任务共用 `TaskCardItem` 的卡片轮廓、内容和控件，页面负责分组、拖动和筛选。
+- **领域** 的 `Workspace` 对外提供查询与写入入口，`WorkspaceView` 统一投影任务、安排与轮次。工作区命令调用 `TaskTree`、`TodayPlan` 和 `RepeatPlan`，预演在 `WorkspaceDraft` 上执行。
+- **数据** 的 `RoomWorkspace` 实现领域定义的 `WorkspaceStorage`，提供快照读取、订阅和事务写入。会话数据由 `RoomChatStore` 管理。
+- **Agent** 从 `Workspace` 读取业务视图，把模型动作转为工作区命令。确认时把执行动作交给 `Workspace` 重验，`RoomChatStore` 用同一个事务保存接受状态与工作区结果。
 
 源码入口和文件职责见 [AGENTS.md 的模块表](../AGENTS.md#架构与模块)。
 
 ## 当前关键数据流
 
-**手动任务操作。** Compose 将操作交给 ViewModel，ViewModel 调用仓库。仓库在事务内读取当前工作区、执行领域规则并写入结果，再通过状态流更新页面。
+**手动任务操作。** Compose 将操作交给 ViewModel，ViewModel 调用 `Workspace`。`RoomWorkspace` 在事务内读取工作区，交给领域命令计算结果后写入，再经共享查询刷新页面。
 
 **跨天待推进。** 今日投影从每个普通任务截至设备当天的最新安排读取队列状态。跨天仍使用原记录，显式暂移时写入当日暂移记录，覆盖更早的有效安排。界面和 Agent 读取同一个投影。
 
-**Agent 会话与变更。** 用户发送后，协调器读取工作区快照和会话上下文。模型自行查询、提案和回答。提案按顶层任务汇总最终差异，作为待确认组随助手回复保存。用户确认指定版本时，pace 在 Room 事务中重验并应用整组，拒绝只更新卡片状态。
+**Agent 会话与变更。** 用户发送后，协调器读取工作区业务视图和会话上下文。模型自行查询、提案和回答。提案按顶层任务汇总最终差异，作为待确认组随助手回复保存。用户确认指定版本时，pace 在 Room 事务中重验并应用整组，拒绝只更新卡片状态。

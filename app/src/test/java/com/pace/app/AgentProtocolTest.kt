@@ -9,7 +9,10 @@ import com.pace.app.agent.KoogModelTransport
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
 import com.pace.app.data.ModelSettings
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceView
+import com.pace.app.domain.WorkspaceDraft
+import com.pace.app.data.InMemoryWorkspace
 import com.pace.app.domain.Arrangement
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.RepeatEvent
@@ -18,6 +21,7 @@ import com.pace.app.domain.RepeatPlan
 import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.RepeatSchedule
 import com.pace.app.domain.Task
+import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TaskError
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,7 +61,7 @@ class AgentProtocolTest {
             [{"type":"split","taskId":"step","steps":[{"title":"核对来源"}]}]
         """.trimIndent())
         val failure = assertThrows(InvalidTask::class.java) {
-            AgentCommands.apply(base, actions, date, date)
+            AgentCommands.apply(WorkspaceDraft(base), actions, date, date).result()
         }
         assertEquals(TaskError.StepNestingUnavailable, failure.error)
     }
@@ -79,7 +83,7 @@ class AgentProtocolTest {
         )
         for ((field, action) in invalid) {
             val actions = AgentCommands.decodeActions("[$action]")
-            val failure = assertThrows(field, ModelFailure::class.java) { AgentCommands.apply(original, actions, date, date) }
+            val failure = assertThrows(field, ModelFailure::class.java) { AgentCommands.apply(WorkspaceDraft(original), actions, date, date).result() }
             assertTrue(failure.message.orEmpty().contains(field))
         }
 
@@ -87,7 +91,7 @@ class AgentProtocolTest {
             [{"type":"adjustTask","taskId":"report","patch":{"description":"","expectedDate":null},
               "arrangements":[{"fromDate":"$date","target":null}]}]
         """.trimIndent())
-        val cleared = AgentCommands.apply(original, clear, date, date)
+        val cleared = AgentCommands.apply(WorkspaceDraft(original), clear, date, date).result()
         val updated = cleared.tasks.single { it.id == task.id }
         assertEquals("", updated.description)
         assertEquals(null, updated.expectedEnd)
@@ -103,12 +107,12 @@ class AgentProtocolTest {
         val cancelArrangement = AgentCommands.decodeActions("""
             [{"type":"adjustTask","taskId":"routine","arrangements":[{"fromDate":"$date","target":null}]}]
         """.trimIndent())
-        assertThrows(ModelFailure::class.java) { AgentCommands.apply(original, cancelArrangement, date, date) }
+        assertThrows(ModelFailure::class.java) { AgentCommands.apply(WorkspaceDraft(original), cancelArrangement, date, date).result() }
 
         val skip = AgentCommands.decodeActions("""
             [{"type":"skipOccurrence","taskId":"routine","dueDate":"$date"}]
         """.trimIndent())
-        val skipped = AgentCommands.apply(original, skip, date, date)
+        val skipped = AgentCommands.apply(WorkspaceDraft(original), skip, date, date).result()
         assertEquals(listOf(entry), skipped.arrangements)
         assertEquals(listOf(progress.copy(skipped = true)), skipped.repeatEvents)
         assertTrue(RepeatPlan(skipped.tasks, skipped.repeatEvents, skipped.arrangements, date).displayedArrangements().isEmpty())
@@ -116,7 +120,7 @@ class AgentProtocolTest {
         val restore = AgentCommands.decodeActions("""
             [{"type":"restoreOccurrence","taskId":"routine","dueDate":"$date"}]
         """.trimIndent())
-        val restored = AgentCommands.apply(skipped, restore, date, date)
+        val restored = AgentCommands.apply(WorkspaceDraft(skipped), restore, date, date).result()
         assertEquals(original, restored)
         assertEquals(listOf(entry), RepeatPlan(restored.tasks, restored.repeatEvents, restored.arrangements, date).displayedArrangements())
     }
@@ -130,13 +134,13 @@ class AgentProtocolTest {
             val adjust = AgentCommands.decodeActions("""
                 [{"type":"adjustTask","taskId":"$id","patch":{"expectedDate":"${date.plusDays(2)}"}}]
             """.trimIndent())
-            assertThrows(ModelFailure::class.java) { AgentCommands.apply(original, adjust, date, date) }
+            assertThrows(ModelFailure::class.java) { AgentCommands.apply(WorkspaceDraft(original), adjust, date, date).result() }
         }
         val create = AgentCommands.decodeActions("""
             [{"type":"createTask","title":"复习","rule":{"frequency":"daily"},
               "patch":{"startDate":"${date.plusDays(1)}"}}]
         """.trimIndent())
-        assertThrows(ModelFailure::class.java) { AgentCommands.apply(original, create, date, date) }
+        assertThrows(ModelFailure::class.java) { AgentCommands.apply(WorkspaceDraft(original), create, date, date).result() }
     }
 
 
@@ -144,7 +148,7 @@ class AgentProtocolTest {
     fun plainConversationEndsWithoutToolSubmission() = runBlocking {
         withHttps { server, runner, credentials ->
             server.enqueue(finalReply())
-            val turn = respond(runner, credentials, snapshot, AgentContext(snapshot, date.atStartOfDay(ZoneId.of("UTC")), null, null, ""))
+            val turn = respond(runner, credentials, AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, ""))
             assertEquals("先整理已有材料。", turn.text)
             assertTrue(turn.proposals.isEmpty())
             assertEquals(1, server.requestCount)
@@ -165,8 +169,8 @@ class AgentProtocolTest {
             ]"""
             server.enqueue(toolReply("""{"actions":$actions,"reason":"周末前推进"}"""))
             server.enqueue(finalReply())
-            val context = AgentContext(snapshot, date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
-            val turn = respond(runner, credentials, snapshot, context)
+            val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
+            val turn = respond(runner, credentials, context)
             val card = turn.proposals.single().tasks.single()
             assertEquals(task.id, card.id)
             assertTrue(card.changes.contains("预计结束"))
@@ -186,8 +190,8 @@ class AgentProtocolTest {
             server.enqueue(toolReply("""{"actions":[{"type":"deleteTask","taskId":"missing"}],"reason":"整理"}"""))
             server.enqueue(toolReply("""{"taskId":"report"}""", "getTask"))
             server.enqueue(finalReply())
-            val context = AgentContext(snapshot, date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
-            val turn = respond(runner, credentials, snapshot, context)
+            val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
+            val turn = respond(runner, credentials, context)
             assertTrue(turn.proposals.isEmpty())
             server.takeRequest()
             assertEquals("report", latestToolReceipt(server).getValue("matches").jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content)
@@ -197,7 +201,7 @@ class AgentProtocolTest {
     }
 
     @Test
-    fun multipleRootsInOneCallArePreviewedTogetherAndRevalidated() {
+    fun multipleRootsInOneCallArePreviewedTogetherAndRevalidated() = runBlocking {
         val actions = AgentCommands.decodeActions("""[
             {"type":"createTask","title":"数据整理","ref":"data"},
             {"type":"adjustTask","taskId":"data","arrangements":[{"target":{"date":"$date","scope":"核对数据"}}]},
@@ -206,20 +210,20 @@ class AgentProtocolTest {
         val child = Task("old", "旧步骤", parentId = task.id)
         val original = snapshot.copy(tasks = listOf(task, child))
         val proposed = com.pace.app.agent.AgentChangeProposal.preview(
-            original, date, actions, com.pace.app.agent.ProposalVersion("group", "v1"), null, "重新安排",
+            WorkspaceView(original, date), actions, com.pace.app.agent.ProposalVersion("group", "v1"), null, "重新安排",
         )
         assertEquals(setOf("报告", "数据整理"), proposed.tasks.map { it.title }.toSet())
         assertTrue(proposed.tasks.first { it.id == task.id }.changes.contains("删除步骤 旧步骤"))
         val changed = original.copy(tasks = listOf(task, child.copy(description = "用户正在做")))
-        val conflict = assertThrows(InvalidTask::class.java) {
-            com.pace.app.agent.AgentChangeProposal.applyConfirmed(
-                changed, date, date, actions, proposed.version.id, proposed.guard, proposed.tasks,
-            )
+        val conflict = InMemoryWorkspace(changed) { date }
+        val savedWorkspace = InMemoryWorkspace(original) { date }
+        for ((storage, expected) in listOf(conflict to TaskResult.Failed(TaskError.Changed), savedWorkspace to TaskResult.Saved)) {
+            val result = storage.operations.confirm(proposed.guard, proposed.tasks) { draft, today ->
+                AgentCommands.apply(draft, actions, date, today, proposed.version.id)
+            }
+            assertEquals(expected, result)
         }
-        assertEquals(TaskError.Changed, conflict.error)
-        val saved = com.pace.app.agent.AgentChangeProposal.applyConfirmed(
-            original, date, date, actions, proposed.version.id, proposed.guard, proposed.tasks,
-        )
+        val saved = savedWorkspace.readSnapshot()
         assertEquals("数据整理", saved.tasks.single().title)
         assertEquals("核对数据", saved.arrangements.single().scope)
     }
@@ -230,7 +234,7 @@ class AgentProtocolTest {
             server.enqueue(toolReply("""{"actions":[$proposal],"reason":"先整理"}"""))
             server.enqueue(sse(frame("""{"content":"还没说完"}""", "length")))
             val failure = runCatching {
-                respond(runner, credentials, snapshot, AgentContext(snapshot, date.atStartOfDay(ZoneId.of("UTC")), null, null, ""))
+                respond(runner, credentials, AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, ""))
             }.exceptionOrNull()
             assertTrue(failure is ModelFailure && !failure.retryable)
             assertEquals(2, server.requestCount)
@@ -255,12 +259,12 @@ class AgentProtocolTest {
     }
 
     private suspend fun respond(
-        runner: AgentToolRunner, credentials: ModelCredentials, snapshot: WorkspaceSnapshot,
+        runner: AgentToolRunner, credentials: ModelCredentials,
         context: AgentContext,
         text: String = "帮我优化今天的安排",
     ): com.pace.app.agent.PreparedTurn {
         val message = MessageRow("run", "session", "User", text, 0, false, null, "Running")
-        return runner.respond(credentials, message, snapshot, context,
+        return runner.respond(credentials, message, context,
             AgentConversationContext(recent = listOf(message)), { _, _ -> emptyList() }, {})
     }
 

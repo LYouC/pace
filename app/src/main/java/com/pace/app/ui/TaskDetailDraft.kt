@@ -7,8 +7,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.pace.app.data.DetailAction
-import com.pace.app.data.DetailActionResult
+import com.pace.app.domain.DetailAction
+import com.pace.app.domain.DetailActionResult
 import com.pace.app.domain.Importance
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.Task

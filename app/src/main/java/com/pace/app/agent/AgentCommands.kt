@@ -1,12 +1,6 @@
 package com.pace.app.agent
 
-import com.pace.app.data.WorkspaceSnapshot
-import com.pace.app.data.changeToday
-import com.pace.app.data.changeRepeat
-import com.pace.app.data.delete
-import com.pace.app.data.edit
-import com.pace.app.data.updateProgress
-import com.pace.app.domain.Arrangement
+import com.pace.app.domain.WorkspaceDraft
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.RepeatAction
 import com.pace.app.domain.RepeatFrequency
@@ -14,8 +8,6 @@ import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
-import com.pace.app.domain.TaskTree
-import com.pace.app.domain.TodayAction
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
@@ -67,12 +59,12 @@ internal object AgentCommands {
     }
 
     fun apply(
-        snapshot: WorkspaceSnapshot,
+        snapshot: WorkspaceDraft,
         actions: List<JsonObject>,
         date: LocalDate,
         currentDate: LocalDate,
         seed: String = UUID.randomUUID().toString(),
-    ): WorkspaceSnapshot {
+    ): WorkspaceDraft {
         var current = snapshot
         val created = mutableMapOf<String, String>()
         for ((index, action) in actions.withIndex()) {
@@ -95,7 +87,7 @@ internal object AgentCommands {
                 )
                 if ("ref" in action) {
                     val ref = action.required("ref")
-                    if (ref in created || current.tasks.any { it.id == ref }) {
+                    if (ref in created || current.task(ref) != null) {
                         throw ModelFailure("新建任务的临时引用须唯一，且不能使用已有任务 ID")
                     }
                     created[ref] = id
@@ -105,8 +97,8 @@ internal object AgentCommands {
             val target = action.required("taskId").let { created[it] ?: it }
             val destination = action.string("toTaskId")?.let { created[it] ?: it }
             val resolved = if (destination == null) action else JsonObject(action + ("toTaskId" to JsonPrimitive(destination)))
-            val task = current.tasks.firstOrNull { it.id == target } ?: throw InvalidTask(TaskError.Missing)
-            val root = TaskTree(current.tasks).root(task)
+            val task = current.task(target) ?: throw InvalidTask(TaskError.Missing)
+            val root = current.root(task)
             val repeated = root.repeatSchedule != null
             current = when (type) {
                 "adjustTask" -> adjust(current, task, action, currentDate, repeated)
@@ -115,7 +107,7 @@ internal object AgentCommands {
                     val next = split(current, task, action, date, currentDate, repeated, stepSeed)
                     action.array("steps").forEachIndexed { stepIndex, step ->
                         val ref = step.string("ref") ?: return@forEachIndexed
-                        if (ref.isBlank() || ref in created || next.tasks.any { it.id == ref }) {
+                        if (ref.isBlank() || ref in created || next.task(ref) != null) {
                             throw ModelFailure("新步骤的临时引用须唯一，且不能使用已有任务 ID")
                         }
                         created[ref] = stableId("$stepSeed/$stepIndex")
@@ -145,7 +137,7 @@ internal object AgentCommands {
                 "deleteTask" -> {
                     action.allowed("type", "taskId", "includeChildren")
                     val includeChildren = "includeChildren" in action && action.bool("includeChildren")
-                    if (TaskTree(current.tasks).hasSteps(task) && !includeChildren) {
+                    if (current.hasSteps(task) && !includeChildren) {
                         throw ModelFailure("删除范围需要明确包含下级步骤")
                     }
                     current.delete(task.reference, currentDate)
@@ -170,8 +162,8 @@ internal object AgentCommands {
     }
 
     private fun adjust(
-        snapshot: WorkspaceSnapshot, task: Task, action: JsonObject, today: LocalDate, repeated: Boolean,
-    ): WorkspaceSnapshot {
+        snapshot: WorkspaceDraft, task: Task, action: JsonObject, today: LocalDate, repeated: Boolean,
+    ): WorkspaceDraft {
         action.allowed("type", "taskId", "patch", "arrangements")
         val patch = action.obj("patch")
         patch?.allowed("title", "description", "startDate", "expectedDate")
@@ -200,10 +192,9 @@ internal object AgentCommands {
             val to = entry?.let { it.day("date") ?: throw ModelFailure("请提供目标安排日期") }
             val scope = entry?.string("scope")
             if (from == null && to == today && repeated) {
-                val savedTask = current.tasks.first { it.id == task.id }
-                queueRepeatStep(current, savedTask, today, scope)
+                current.enqueue(requireNotNull(current.task(task.id)).reference, today, scope)
             } else {
-                place(current, task.id, from, task.id, to, scope)
+                current.place(task.id, from, task.id, to, scope)
             }
         }
     }
@@ -215,9 +206,9 @@ internal object AgentCommands {
     }
 
     private fun split(
-        snapshot: WorkspaceSnapshot, task: Task, action: JsonObject,
+        snapshot: WorkspaceDraft, task: Task, action: JsonObject,
         date: LocalDate, today: LocalDate, repeated: Boolean, seed: String,
-    ): WorkspaceSnapshot {
+    ): WorkspaceDraft {
         action.allowed("type", "taskId", "steps", "replaceToday")
         val steps = action.array("steps")
         if (steps.isEmpty()) throw ModelFailure("至少提供一个步骤")
@@ -229,22 +220,19 @@ internal object AgentCommands {
             it.allowed("title", "description", "todayScope", "ref")
             it.required("title")
         }
-        val oldIds = snapshot.tasks.mapTo(hashSetOf(), Task::id)
-        var changed = snapshot.edit(task.edit(steps = names).copy(stepIds = names.indices.map { stableId("$seed/$it") }), today)
-        val added = changed.tasks.filter { it.id !in oldIds }
-        val descriptions = added.zip(steps).associate { (child, step) -> child.id to step.string("description").orEmpty() }
-        changed = changed.copy(tasks = changed.tasks.map {
-            descriptions[it.id]?.let { description -> it.copy(description = description) } ?: it
-        })
+        val ids = names.indices.map { stableId("$seed/$it") }
+        val descriptions = ids.zip(steps).associate { (id, step) -> id to step.string("description").orEmpty() }
+        val changed = snapshot.edit(task.edit(steps = names).copy(stepIds = ids), today, descriptions)
+        val added = ids.map { requireNotNull(changed.task(it)) }
         return added.zip(steps).fold(changed) { current, (child, spec) ->
             val scope = spec.string("todayScope")
             when {
                 scope.isNullOrBlank() -> current
-                replacesToday -> place(current, task.id, date, child.id, date, scope)
-                !repeated -> place(current, child.id, null, child.id, date, scope)
+                replacesToday -> current.place(task.id, date, child.id, date, scope)
+                !repeated -> current.place(child.id, null, child.id, date, scope)
                 else -> {
                     if (date != today) throw InvalidTask(TaskError.DateChanged)
-                    queueRepeatStep(current, child, today, scope)
+                    current.enqueue(child.reference, today, scope)
                 }
             }
         }
@@ -252,54 +240,14 @@ internal object AgentCommands {
 
     private fun stableId(seed: String): String = UUID.nameUUIDFromBytes(seed.encodeToByteArray()).toString()
 
-    private fun queueRepeatStep(snapshot: WorkspaceSnapshot, task: Task, date: LocalDate, scope: String?): WorkspaceSnapshot {
-        val enqueued = snapshot.changeToday(task.reference, date, date, TodayAction.Enqueue)
-        if (scope.isNullOrBlank()) return enqueued
-        return enqueued.copy(arrangements = enqueued.arrangements.map {
-            if (it.taskId == task.id && it.date == date) it.copy(scope = scope) else it
-        })
-    }
-
-    private fun transfer(snapshot: WorkspaceSnapshot, task: Task, action: JsonObject): WorkspaceSnapshot {
+    private fun transfer(snapshot: WorkspaceDraft, task: Task, action: JsonObject): WorkspaceDraft {
         action.allowed("type", "taskId", "fromDate", "toTaskId", "scope")
         val date = action.day("fromDate") ?: throw ModelFailure("请提供原安排日期")
         val child = action.required("toTaskId")
-        if (TaskTree(snapshot.tasks).descendants(task).none { it.id == child }) {
+        if (snapshot.descendants(task).none { it.id == child }) {
             throw ModelFailure("承接任务须属于原任务的步骤")
         }
-        return place(snapshot, task.id, date, child, date, action.string("scope"))
-    }
-
-    private fun place(
-        snapshot: WorkspaceSnapshot, fromId: String, fromDate: LocalDate?, toId: String, toDate: LocalDate?, scope: String?,
-    ): WorkspaceSnapshot {
-        val source = fromDate?.let { date ->
-            snapshot.arrangements.firstOrNull { it.taskId == fromId && it.date == date }
-                ?: throw InvalidTask(TaskError.ArrangementSourceMissing)
-        }
-        if (toDate == null) {
-            if (source == null) throw InvalidTask(TaskError.ArrangementUnavailable)
-            return snapshot.copy(arrangements = snapshot.arrangements - source)
-        }
-        val target = snapshot.tasks.firstOrNull { it.id == toId } ?: throw InvalidTask(TaskError.Missing)
-        val tree = TaskTree(snapshot.tasks)
-        if (target.done || tree.root(target).repeatSchedule != null) {
-            throw InvalidTask(TaskError.ArrangementUnavailable)
-        }
-        val existing = snapshot.arrangements.firstOrNull { it.taskId == target.id && it.date == toDate }
-        val restoring = source == null && existing?.deferred == true
-        if (existing != null && existing != source && !restoring) throw InvalidTask(TaskError.ArrangementUnavailable)
-        val text = scope?.takeIf { it.isNotBlank() } ?: source?.scope ?: existing?.scope ?: target.title
-        if (source != null && fromId == toId && fromDate == toDate) {
-            if (source.scope == text) return snapshot
-            return snapshot.copy(arrangements = snapshot.arrangements.map {
-                if (it == source) source.copy(scope = text) else it
-            })
-        }
-        val position = source?.position?.takeIf { fromDate == toDate }
-            ?: ((snapshot.arrangements.filter { it.date == toDate }.maxOfOrNull(Arrangement::position) ?: -1) + 1)
-        val entry = Arrangement(toDate, toId, position, text, focused = fromDate == toDate && source?.focused == true)
-        return snapshot.copy(arrangements = snapshot.arrangements.filterNot { it == source || it == existing } + entry)
+        return snapshot.place(task.id, date, child, date, action.string("scope"))
     }
 
     private fun Task.edit(

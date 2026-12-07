@@ -65,27 +65,27 @@ class TaskDetailDraftTest {
             null, "读书", "旧说明", null, null, null, emptyList(),
             newTaskId = "reading", repeatRule = RepeatRule(RepeatFrequency.Daily), showProgress = true,
         )
-        assertEquals(TaskResult.Saved, workspace.editTask(original))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(original))
         val task = workspace.readSnapshot().tasks.single()
         val draft = original.copy(task = task.reference, description = "新说明草稿", progress = 2,
             repeatDue = firstDay, expectedRepeatProgress = 0)
 
-        assertEquals(TaskResult.Saved, workspace.setProgress(task.reference, 3, firstDay))
+        assertEquals(TaskResult.Saved, workspace.operations.setProgress(task.reference, 3, firstDay))
         val afterOtherWrite = workspace.readSnapshot()
-        assertEquals(TaskResult.Failed(TaskError.Changed), workspace.editTask(draft))
+        assertEquals(TaskResult.Failed(TaskError.Changed), workspace.operations.editTask(draft))
         assertEquals(afterOtherWrite, workspace.readSnapshot())
 
         today = firstDay.plusDays(1)
-        assertEquals(TaskResult.Failed(TaskError.Changed), workspace.editTask(draft))
+        assertEquals(TaskResult.Failed(TaskError.Changed), workspace.operations.editTask(draft))
         assertEquals(afterOtherWrite, workspace.readSnapshot())
 
-        assertEquals(TaskResult.Saved, workspace.editTask(draft.copy(progress = null)))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(draft.copy(progress = null)))
         val saved = workspace.readSnapshot()
         assertEquals("新说明草稿", saved.tasks.single().description)
         assertEquals(afterOtherWrite.repeatEvents, saved.repeatEvents)
 
         val reviewed = draft.copy(task = saved.tasks.single().reference, repeatDue = today)
-        assertEquals(TaskResult.Saved, workspace.editTask(reviewed))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(reviewed))
         val events = workspace.readSnapshot().repeatEvents.associate { it.due to it.progress }
         assertEquals(mapOf(firstDay to 3, today to 2), events)
     }

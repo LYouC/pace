@@ -18,27 +18,19 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.pace.app.agent.AgentChangeProposal
-import com.pace.app.agent.AgentCommands
-import com.pace.app.agent.ModelFailure
-import com.pace.app.agent.ProposedTask
 import androidx.room.withTransaction
 import com.pace.app.domain.Importance
 import com.pace.app.domain.Arrangement
-import com.pace.app.domain.RepeatAction
 import com.pace.app.domain.RepeatEvent
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.RepeatSchedule
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.Task
-import com.pace.app.domain.TaskEdit
-import com.pace.app.domain.TaskDeletionRequest
 import com.pace.app.domain.TaskError
-import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskResult
-import com.pace.app.domain.TodayAction
-import com.pace.app.domain.WorkspaceCalendar
+import com.pace.app.domain.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceStorage
 import java.time.LocalDate
 import java.time.DayOfWeek
 import kotlinx.coroutines.CoroutineScope
@@ -255,9 +247,8 @@ internal val AdjustmentGroupsMigration = object : Migration(1, 2) {
 
 internal class RoomWorkspace(
     private val database: PaceDatabase,
-    private val calendar: WorkspaceCalendar,
     scope: CoroutineScope,
-) : WorkspaceRepository {
+) : WorkspaceStorage {
     private val dao = database.taskDao()
 
     override val snapshot = dao.observeWorkspace()
@@ -270,23 +261,6 @@ internal class RoomWorkspace(
 
     override suspend fun readSnapshot() = dao.readWorkspace().toSnapshot()
 
-    override suspend fun editTask(edit: TaskEdit) = update { it.edit(edit, calendar.today()) }
-    override suspend fun deleteTasks(requests: List<TaskDeletionRequest>) =
-        deleteTaskBranches(requests, calendar::today, ::update)
-    override suspend fun setTaskCompleted(task: TaskReference, done: Boolean, repeatDue: LocalDate?) =
-        update { it.updateProgress(task, if (done) 4 else 0, repeatDue, calendar.today(), completion = true) }
-    override suspend fun setProgress(task: TaskReference, progress: Int, repeatDue: LocalDate?) =
-        update { it.updateProgress(task, progress, repeatDue, calendar.today(), completion = false) }
-    override suspend fun changeToday(task: TaskReference, date: LocalDate, action: TodayAction) =
-        update { it.changeToday(task, date, calendar.today(), action) }
-    override suspend fun changeRepeat(task: TaskReference, date: LocalDate, action: RepeatAction) =
-        update { it.changeRepeat(task, date, calendar.today(), action) }
-    override suspend fun setTodaySkipped(tasks: List<TaskReference>, date: LocalDate, skipped: Boolean) =
-        setTodaySkipped(tasks, date, skipped, calendar::today, ::update)
-    override suspend fun applyDetailAction(
-        task: TaskReference, action: DetailAction, date: LocalDate, repeatDue: LocalDate?, expectedDescendants: List<TaskReference>?,
-    ) = applyDetailAction(task, action, date, repeatDue, expectedDescendants, calendar::today, ::update)
-
     private fun List<TaskRelations>.toSnapshot() = WorkspaceSnapshot(
         tasks = map { it.task.toTask() },
         arrangements = flatMap { entry -> entry.arrangements.map(ArrangementRow::toArrangement) },
@@ -294,30 +268,17 @@ internal class RoomWorkspace(
         ordinaryCompletedOn = mapNotNull { row -> row.task.completedOn?.let { row.task.id to LocalDate.parse(it) } }.toMap(),
     )
 
-    suspend fun confirmProposal(group: AdjustmentGroupRow, cards: List<CardRow>): TaskResult {
-        val current = dao.readWorkspace().toSnapshot()
-        val next = try {
-            AgentChangeProposal.applyConfirmed(
-                current, LocalDate.parse(group.date), calendar.today(), AgentCommands.decodeActions(group.commands),
-                group.id, group.guard, cards.map { ProposedTask(it.taskId, it.taskTitle, it.scope) },
-            )
-        } catch (failure: InvalidTask) {
-            return TaskResult.Failed(failure.error)
-        } catch (_: ModelFailure) {
-            return TaskResult.Failed(TaskError.Changed)
-        }
-        if (next != current) persistChange(current, next)
-        return TaskResult.Saved
-    }
-
-    private suspend fun update(operation: (WorkspaceSnapshot) -> WorkspaceSnapshot): TaskResult = try {
+    override suspend fun update(operation: (WorkspaceSnapshot) -> WorkspaceSnapshot): TaskResult = try {
         database.withTransaction {
             val current = dao.readWorkspace().toSnapshot()
-            persistChange(current, operation(current))
+            val next = try {
+                operation(current)
+            } catch (failure: InvalidTask) {
+                return@withTransaction TaskResult.Failed(failure.error)
+            }
+            if (next != current) persistChange(current, next)
+            TaskResult.Saved
         }
-        TaskResult.Saved
-    } catch (failure: InvalidTask) {
-        TaskResult.Failed(failure.error)
     } catch (_: SQLiteException) {
         TaskResult.Failed(TaskError.Storage)
     }

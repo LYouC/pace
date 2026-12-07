@@ -3,22 +3,16 @@ package com.pace.app.ui
 import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.pace.app.data.DetailAction
-import com.pace.app.data.WorkspaceRepository
-import com.pace.app.data.WorkspaceSnapshot
-import com.pace.app.domain.Arrangement
+import com.pace.app.domain.DetailAction
+import com.pace.app.domain.Workspace
+import com.pace.app.domain.WorkspaceView
 import com.pace.app.domain.RepeatAction
-import com.pace.app.domain.RepeatEvent
-import com.pace.app.domain.RepeatPlan
-import com.pace.app.domain.RepeatStatus
-import com.pace.app.domain.Task
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskDeletionRequest
 import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TodayAction
-import com.pace.app.domain.TodayPlan
 import com.pace.app.domain.WorkspaceCalendar
 import java.time.LocalDate
 import java.time.ZoneId
@@ -26,27 +20,26 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal data class TodayUiState(
-    val date: LocalDate,
+    val workspace: WorkspaceView,
     val zone: ZoneId,
-    val tasks: List<Task>,
-    val loaded: Boolean = true,
-    val loadFailed: Boolean = false,
-    val arrangements: List<Arrangement> = emptyList(),
-    val repeating: Map<String, RepeatStatus> = emptyMap(),
-    val repeatHistory: Map<String, List<RepeatEvent>> = emptyMap(),
 ) {
-    val plan = TodayPlan(tasks, arrangements, date, repeating)
+    val date get() = workspace.date
+    val tasks get() = workspace.tasks
+    val loaded get() = workspace.loaded
+    val loadFailed get() = workspace.loadFailed
+    val repeating get() = workspace.repeating
+    val repeatHistory get() = workspace.repeatHistory
+    val plan get() = workspace.plan
     val orderedTasks = plan.tree.orderedTasks()
 }
 
 internal class TodayViewModel(
-    private val workspace: WorkspaceRepository,
+    private val workspace: Workspace,
     private val calendar: WorkspaceCalendar,
 ) : ViewModel() {
     private val localDateAndZone = MutableStateFlow(calendar.now().let { it.toLocalDate() to it.zone })
@@ -55,24 +48,12 @@ internal class TodayViewModel(
     val taskListWrites = TaskListWrites(viewModelScope)
     val skipTodayActions = SkipTodayActions(viewModelScope, workspace::setTodaySkipped)
 
-    private fun project(snapshot: WorkspaceSnapshot, date: LocalDate, zone: ZoneId): TodayUiState {
-        val repeats = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, date)
-        val statuses = snapshot.tasks.mapNotNull { task -> repeats.status(task)?.let { task.id to it } }.toMap()
-        val tasks = snapshot.tasks.map { task -> statuses[task.id]?.let { task.copy(progress = it.progress) } ?: task }
-        val history = snapshot.repeatEvents.filter { it.completedOn != null }.groupBy(RepeatEvent::taskId)
-        return TodayUiState(
-            date, zone, tasks, snapshot.loaded, snapshot.loadFailed, repeats.displayedArrangements(), statuses, history,
-        )
-    }
-
-    val uiState = combine(workspace.snapshot, localDateAndZone) { snapshot, (date, zone) ->
-        project(snapshot, date, zone)
-    }
+    val uiState = workspace.observe(localDateAndZone) { view, (_, zone) -> TodayUiState(view, zone) }
         .flowOn(Dispatchers.Default)
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            localDateAndZone.value.let { (date, zone) -> TodayUiState(date, zone, emptyList(), loaded = false) },
+            localDateAndZone.value.let { (date, zone) -> TodayUiState(WorkspaceView.empty(date), zone) },
         )
 
     suspend fun editTask(edit: TaskEdit) = workspace.editTask(edit)

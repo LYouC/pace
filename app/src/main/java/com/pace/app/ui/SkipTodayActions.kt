@@ -2,7 +2,7 @@ package com.pace.app.ui
 
 import android.os.SystemClock
 import androidx.compose.runtime.mutableStateListOf
-import com.pace.app.data.SkipTodayResult
+import com.pace.app.domain.SkipTodayResult
 import com.pace.app.domain.TaskReference
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope

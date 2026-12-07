@@ -10,6 +10,7 @@ import com.pace.app.agent.ProposalVersion
 import com.pace.app.data.CardRow
 import com.pace.app.data.AdjustmentGroupsMigration
 import com.pace.app.agent.AgentCoordinator
+import com.pace.app.agent.confirmAgentProposal
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.AgentToolRunner
 import com.pace.app.agent.FakeModelTransport
@@ -19,8 +20,8 @@ import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.PaceDatabase
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
+import com.pace.app.domain.Workspace
 import com.pace.app.data.WorkbenchPreferences
-import com.pace.app.data.WorkspaceRepository
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskResult
@@ -74,7 +75,8 @@ class AgentRecoveryTest {
     private lateinit var context: Context
     private lateinit var database: PaceDatabase
     private lateinit var workspaceScope: CoroutineScope
-    private lateinit var workspace: RoomWorkspace
+    private lateinit var storage: RoomWorkspace
+    private lateinit var workspace: Workspace
     private lateinit var chats: RoomChatStore
     private lateinit var workbench: WorkbenchPreferences
     private lateinit var settings: ModelSettingsStore
@@ -152,10 +154,10 @@ class AgentRecoveryTest {
         idle(agent)
 
         assertEquals(RequestState.Completed.name, chats.recentMessages(session).first().state)
-        assertEquals(listOf("本机任务"), workspace.readSnapshot().tasks.map { it.title })
+        assertEquals(listOf("本机任务"), storage.readSnapshot().tasks.map { it.title })
         val card = chats.cards(session).first().single()
-        chats.decideGroup(card.version(), true)
-        assertEquals(setOf("本机任务", "写报告"), workspace.readSnapshot().tasks.map { it.title }.toSet())
+        chats.decideGroup(card.version(), true, workspace::confirmAgentProposal)
+        assertEquals(setOf("本机任务", "写报告"), storage.readSnapshot().tasks.map { it.title }.toSet())
         assertEquals(2, server.requestCount)
         repeat(2) {
             val request = requireNotNull(server.takeRequest(1, TimeUnit.SECONDS))
@@ -346,7 +348,7 @@ class AgentRecoveryTest {
         assertEquals(first.id, second.id)
         assertTrue(second.error.orEmpty().contains("模型服务额度不足"))
         assertEquals(2, server.requestCount)
-        assertTrue(workspace.readSnapshot().tasks.isEmpty())
+        assertTrue(storage.readSnapshot().tasks.isEmpty())
         assertTrue(chats.cards(session).first().isEmpty())
     }
 
@@ -381,7 +383,7 @@ class AgentRecoveryTest {
         val today = calendar.today()
         val edit = TaskEdit(null, "整理演示资料", "", null, today.minusDays(1), today.plusDays(1), emptyList())
         assertEquals(TaskResult.Saved, workspace.editTask(edit))
-        val task = workspace.readSnapshot().tasks.single { it.id == edit.newTaskId }
+        val task = storage.readSnapshot().tasks.single { it.id == edit.newTaskId }
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(TaskReference(task.id, task.version), true))
         val agent = newCoordinator()
         val session = readySession(agent)
@@ -395,7 +397,7 @@ class AgentRecoveryTest {
         assertTrue(chats.recentMessages(session).isEmpty())
         assertEquals(draft, chats.sessions.first().single { it.id == session }.draft)
 
-        val completed = workspace.readSnapshot().tasks.single { it.id == task.id }
+        val completed = storage.readSnapshot().tasks.single { it.id == task.id }
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(TaskReference(completed.id, completed.version), false))
         server.enqueue(stream(frame("今天可以先整理演示资料。", finished = true) + DONE))
         withContext(Dispatchers.Main.immediate) { assertTrue(agent.send("", optimize = true)) }
@@ -422,18 +424,18 @@ class AgentRecoveryTest {
         val first = chats.cards(session).first().single()
         assertEquals("report", first.taskId)
         assertTrue(first.scope.contains("写提纲"))
-        assertEquals(1, workspace.readSnapshot().tasks.size)
+        assertEquals(1, storage.readSnapshot().tasks.size)
 
         sendProposal(agent, "日期往后挪一天", actions.replace(day.plusDays(2).toString(), day.plusDays(3).toString()), first.version())
         val revised = chats.cards(session).first().single()
         assertEquals(first.id, revised.id)
         assertTrue(first.groupRevision != revised.groupRevision)
-        chats.decideGroup(first.version(), true)
-        assertEquals(1, workspace.readSnapshot().tasks.size)
+        chats.decideGroup(first.version(), true, workspace::confirmAgentProposal)
+        assertEquals(1, storage.readSnapshot().tasks.size)
 
-        chats.decideGroup(revised.version(), true)
-        chats.decideGroup(revised.version(), true)
-        val saved = workspace.readSnapshot()
+        chats.decideGroup(revised.version(), true, workspace::confirmAgentProposal)
+        chats.decideGroup(revised.version(), true, workspace::confirmAgentProposal)
+        val saved = storage.readSnapshot()
         assertEquals(day.plusDays(3), saved.tasks.single { it.id == "report" }.expectedEnd)
         val outline = saved.tasks.single { it.parentId == "report" }
         assertEquals("写提纲", outline.title)
@@ -455,28 +457,28 @@ class AgentRecoveryTest {
         val firstGroup = chats.cards(session).first()
         assertEquals(3, firstGroup.size)
         assertEquals(1, firstGroup.map { it.version() }.distinct().size)
-        chats.decideGroup(firstGroup.first().version(), false)
+        chats.decideGroup(firstGroup.first().version(), false, workspace::confirmAgentProposal)
         assertEquals(setOf(CardStatus.Rejected.name), chats.cards(session).first().map { it.status }.toSet())
-        assertEquals(listOf("旧报告"), workspace.readSnapshot().tasks.map { it.title })
+        assertEquals(listOf("旧报告"), storage.readSnapshot().tasks.map { it.title })
 
         sendProposal(agent, "重新提出拆分", actions)
         val pending = chats.pendingCards(session)
-        val old = workspace.readSnapshot().tasks.single()
+        val old = storage.readSnapshot().tasks.single()
         assertEquals(TaskResult.Saved, workspace.editTask(
             TaskEdit(old.reference, "用户改过的报告", "", null, null, null, emptyList()),
         ))
-        val manuallyChanged = workspace.readSnapshot()
-        chats.decideGroup(pending.first().version(), true)
-        assertEquals(manuallyChanged, workspace.readSnapshot())
+        val manuallyChanged = storage.readSnapshot()
+        chats.decideGroup(pending.first().version(), true, workspace::confirmAgentProposal)
+        assertEquals(manuallyChanged, storage.readSnapshot())
         assertEquals(3, chats.pendingCards(session).size)
         assertTrue(chats.pendingCards(session).all { it.error == "Changed" })
 
         sendProposal(agent, "以最新报告为基础，还是拆成两项", actions, pending.first().version())
         val refreshed = chats.pendingCards(session)
         assertEquals(pending.map { it.id }.toSet(), refreshed.map { it.id }.toSet())
-        chats.decideGroup(refreshed.first().version(), true)
+        chats.decideGroup(refreshed.first().version(), true, workspace::confirmAgentProposal)
         assertTrue(chats.pendingCards(session).isEmpty())
-        assertEquals(setOf("核对数据", "撰写报告"), workspace.readSnapshot().tasks.map { it.title }.toSet())
+        assertEquals(setOf("核对数据", "撰写报告"), storage.readSnapshot().tasks.map { it.title }.toSet())
         assertEquals(3, chats.cards(session).first().count { it.status == CardStatus.Accepted.name })
     }
 
@@ -493,17 +495,17 @@ class AgentRecoveryTest {
         val request = chats.recentMessages(session).single()
         assertEquals(RequestState.Cancelled.name, request.state)
         assertTrue(chats.cards(session).first().isEmpty())
-        assertTrue(workspace.readSnapshot().tasks.isEmpty())
+        assertTrue(storage.readSnapshot().tasks.isEmpty())
 
         server.enqueue(prepareCreation())
         server.enqueue(stream(frame("已准备，待确认", finished = true) + DONE))
         withContext(Dispatchers.Main.immediate) { assertTrue(agent.retry(request)) }
         idle(agent)
         val card = chats.cards(session).first().single()
-        assertTrue(workspace.readSnapshot().tasks.isEmpty())
-        chats.decideGroup(card.version(), true)
-        chats.decideGroup(card.version(), true)
-        assertEquals("写报告", workspace.readSnapshot().tasks.single().title)
+        assertTrue(storage.readSnapshot().tasks.isEmpty())
+        chats.decideGroup(card.version(), true, workspace::confirmAgentProposal)
+        chats.decideGroup(card.version(), true, workspace::confirmAgentProposal)
+        assertEquals("写报告", storage.readSnapshot().tasks.single().title)
     }
 
     @Test
@@ -529,7 +531,7 @@ class AgentRecoveryTest {
             db.version = 1
         }
         openDatabase()
-        assertEquals("本机任务", workspace.readSnapshot().tasks.single().title)
+        assertEquals("本机任务", storage.readSnapshot().tasks.single().title)
         assertEquals("升级前消息", chats.recentMessages(session.id).single().text)
         val previous = chats.cards(session.id).first().single()
         assertEquals("旧方案", previous.scope)
@@ -556,14 +558,15 @@ class AgentRecoveryTest {
     private fun openDatabase() {
         workspaceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         database = Room.databaseBuilder(context, PaceDatabase::class.java, databaseName).addMigrations(AdjustmentGroupsMigration).build()
-        workspace = RoomWorkspace(database, calendar, workspaceScope)
-        chats = RoomChatStore(database, workspace)
+        storage = RoomWorkspace(database, workspaceScope)
+        workspace = Workspace(storage, calendar::today)
+        chats = RoomChatStore(database)
     }
 
-    private suspend fun newCoordinator(repository: WorkspaceRepository = workspace, captureRequests: Boolean = false) =
+    private suspend fun newCoordinator(captureRequests: Boolean = false) =
         withContext(Dispatchers.Main.immediate) {
             AgentCoordinator(
-                chats, repository, calendar, workbench,
+                chats, workspace, calendar, workbench,
                 FakeModelTransport(),
                 settings, allowFake = false, scope = coordinatorScope, tools = tools,
                 captureModelRequests = captureRequests,

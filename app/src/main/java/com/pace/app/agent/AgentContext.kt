@@ -1,14 +1,11 @@
 package com.pace.app.agent
 
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceView
 import com.pace.app.data.ReportedEnergy
 import com.pace.app.data.statusLabel
-import com.pace.app.domain.RepeatPlan
 import com.pace.app.domain.Importance
 import com.pace.app.domain.Task
-import com.pace.app.domain.TaskTree
 import com.pace.app.domain.TodayGroup
-import com.pace.app.domain.TodayPlan
 import com.pace.app.domain.isExpectedOn
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -21,7 +18,7 @@ import kotlinx.serialization.json.put
 private val deviceLocalTimeFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm VV", Locale.ROOT)
 
 internal class AgentContext(
-    private val snapshot: WorkspaceSnapshot,
+    val workspace: WorkspaceView,
     private val now: ZonedDateTime,
     private val focusedId: String?,
     private val energy: ReportedEnergy?,
@@ -29,13 +26,11 @@ internal class AgentContext(
     private val query: String = "",
 ) {
     val date = now.toLocalDate()
-    private val repeats = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, date)
-    private val displayed = snapshot.tasks.map(repeats::displayTask)
-    private val displayedById = displayed.associateBy(Task::id)
-    private val tree = TaskTree(displayed)
-    private val plan = TodayPlan(displayed, repeats.displayedArrangements(), date)
-    private val savedToday = snapshot.arrangements.filter { it.date == date }.associateBy { it.taskId }
-    private val focused = displayedById[focusedId]
+    private val displayed = workspace.tasks
+    private val tree = workspace.tree
+    private val plan = workspace.plan
+    private val savedToday = workspace.savedArrangements().filter { it.date == date }.associateBy { it.taskId }
+    private val focused = focusedId?.let { tree[it] }
     private val pending = plan.pendingGroups.flatMap(TodayGroup::assigned)
     private val upcoming = plan.recentGroups.flatMap(TodayGroup::assigned).filter {
         it.isExpectedOn(date) && plan.arrangement(it)?.deferred != false
@@ -94,12 +89,12 @@ internal class AgentContext(
         appendLine("预计日期覆盖今天")
         upcoming.forEach { appendTask(it) }
         val deferred = displayed.filter { !it.done && plan.arrangement(it)?.deferred == true }
-        val skipped = displayed.filter { repeats.status(it)?.directlySkipped == true }
+        val skipped = displayed.filter { workspace.status(it)?.directlySkipped == true }
         val completed = plan.completedGroups.flatMap(TodayGroup::assigned)
-        val recentResults = snapshot.ordinaryCompletedOn.entries.asSequence()
+        val recentResults = workspace.ordinaryCompletedOn.entries.asSequence()
             .filter { it.value <= date }
             .sortedByDescending { it.value }
-            .mapNotNull { displayedById[it.key]?.takeIf(Task::done) }
+            .mapNotNull { tree[it.key]?.takeIf(Task::done) }
             .take(10).toList()
         val contextRoots = (listOfNotNull(focused) + mentioned + deferred + skipped + completed + recentResults)
             .map(tree::root).filterNot(Task::done).mapTo(analysisRootIds.toMutableSet(), Task::id)
@@ -128,14 +123,14 @@ internal class AgentContext(
         }
         val historyIds = contextTasks.mapTo(hashSetOf(), Task::id)
         (recentResults + mentioned + completed + listOfNotNull(focused)).mapTo(historyIds, Task::id)
-        val previousArrangements = snapshot.arrangements.asSequence()
+        val previousArrangements = workspace.savedArrangements().asSequence()
             .filter { it.taskId in historyIds && it.date < date }
             .sortedByDescending { it.date }
             .take(10).toList()
         if (previousArrangements.isNotEmpty()) {
             appendLine("相关历史安排（原日期与范围）")
             previousArrangements.forEach {
-                val task = displayedById.getValue(it.taskId)
+                val task = requireNotNull(tree[it.taskId])
                 appendLine("${it.date} · ${task.title} · ${it.scope}${if (it.deferred) " · 曾暂移" else ""}")
             }
         }
@@ -151,7 +146,7 @@ internal class AgentContext(
             Importance.Optional -> "可选"
             null -> null
         }
-        val repeat = repeats.status(task)
+        val repeat = workspace.status(task)
         val range = when {
             arrangement?.deferred == true -> "暂移范围 ${arrangement.scope}"
             arrangement != null && arrangement.date < date -> "待推进范围 ${arrangement.scope} · 原排入日 ${arrangement.date}"
@@ -163,7 +158,7 @@ internal class AgentContext(
             "ID ${task.id} · ${task.title} · ${if (task.done) "已完成" else "未完成"}" +
                 (task.parentId?.let { " · 上级 ID $it" } ?: "") +
                 " · 进度 ${tree.percent(task)}%" +
-                (snapshot.ordinaryCompletedOn[task.id]?.let { " · 记录完成 $it" } ?: "") +
+                (workspace.ordinaryCompletedOn[task.id]?.let { " · 记录完成 $it" } ?: "") +
                 (importance?.let { " · 重要性 $it" } ?: "") +
                 (task.expectedStart?.let { " · 预计开始 $it" } ?: "") +
                 (task.expectedEnd?.let { " · 预计结束 $it" } ?: "") +

@@ -82,12 +82,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.pace.app.R
 import com.pace.app.agent.AgentCoordinator
-import com.pace.app.data.DetailAction
-import com.pace.app.data.DetailActionResult
+import com.pace.app.domain.DetailAction
+import com.pace.app.domain.DetailActionResult
 import com.pace.app.data.ThemeMode
 import com.pace.app.data.Energy
 import com.pace.app.data.ModelSettingsStore
-import com.pace.app.data.SkipTodayResult
+import com.pace.app.domain.SkipTodayResult
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskDeletionRequest
@@ -97,6 +97,8 @@ import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TodayAction
+import com.pace.app.domain.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceView
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -592,7 +594,7 @@ private fun RefreshDeviceDate(model: TodayViewModel, deviceTimeChanges: StateFlo
 @Composable
 private fun EmptyWorkspacePreview() {
     PaceTheme(ThemeMode.Light) {
-        WorkspaceContent(TodayUiState(LocalDate.of(2026, 12, 3), ZoneId.of("Asia/Shanghai"), emptyList()), ThemeMode.Light)
+        WorkspaceContent(TodayUiState(WorkspaceView(WorkspaceSnapshot(), LocalDate.of(2026, 12, 3)), ZoneId.of("Asia/Shanghai")), ThemeMode.Light)
     }
 }
 
@@ -605,6 +607,6 @@ private fun SampleWorkspacePreview() {
         Task("notes", "更新项目笔记", expectedStart = date.minusDays(1), expectedEnd = date.plusDays(1)),
     )
     PaceTheme(ThemeMode.Dark) {
-        WorkspaceContent(TodayUiState(date, ZoneId.of("Asia/Shanghai"), tasks), ThemeMode.Dark)
+        WorkspaceContent(TodayUiState(WorkspaceView(WorkspaceSnapshot(tasks = tasks), date), ZoneId.of("Asia/Shanghai")), ThemeMode.Dark)
     }
 }

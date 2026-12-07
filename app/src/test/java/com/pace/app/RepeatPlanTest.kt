@@ -1,7 +1,7 @@
 package com.pace.app
 
 import com.pace.app.data.InMemoryWorkspace
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.Arrangement
 import com.pace.app.domain.RepeatAction
 import com.pace.app.domain.RepeatEvent
@@ -34,23 +34,23 @@ class RepeatPlanTest {
         val root = Task("study", "学习", repeatSchedule = RepeatSchedule(weekly, monday))
         val child = Task("read", "读文章", parentId = root.id)
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = listOf(root, child))) { local }
-        assertEquals(TaskResult.Saved, workspace.changeToday(child.reference, local, TodayAction.Enqueue))
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(child.reference, true, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(child.reference, local, TodayAction.Enqueue))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(child.reference, true, monday))
         local = monday.plusDays(2)
         assertTrue(workspace.plan(local).displayTask(child).done)
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, monday))
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, true, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, true, monday))
         val completed = workspace.plan(local).completed(root.id).single()
         assertEquals(monday, completed.due)
         assertEquals(local, completed.completedOn)
         assertTrue(workspace.plan(local).displayedArrangements().isEmpty())
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, false, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, false, monday))
         assertFalse(workspace.plan(local).displayTask(child).done)
         local = monday.plusDays(3)
         assertEquals(local, workspace.plan(local).status(root)?.due)
         assertEquals(
             TaskResult.Failed(TaskError.RepeatUnavailable),
-            workspace.setTaskCompleted(root.reference, true, monday),
+            workspace.operations.setTaskCompleted(root.reference, true, monday),
         )
     }
 
@@ -68,25 +68,25 @@ class RepeatPlanTest {
         assertFalse(workspace.plan(local).status(root)!!.canAct)
         assertFalse(workspace.plan(local).status(root)!!.ended)
         local = finalDay
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, true, finalDay))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(step.reference, true, finalDay))
         assertFalse(workspace.plan(local).status(step)!!.ended)
         local = finalDay.plusDays(1)
         assertEquals(finalDay, workspace.plan(local).status(root)?.due)
         assertFalse(workspace.plan(local).status(root)!!.ended)
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, finalDay))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, true, finalDay))
         assertNull(workspace.plan(local).status(root)?.nextDue)
         assertTrue(workspace.plan(local).status(root)!!.ended)
         assertTrue(workspace.plan(local).status(step)!!.ended)
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, false, finalDay))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, false, finalDay))
         assertEquals(finalDay, workspace.plan(local).status(root)?.due)
         assertTrue(workspace.plan(local).status(root)!!.canAct)
         assertFalse(workspace.plan(local).status(root)!!.ended)
         assertEquals(0, workspace.plan(local).status(step)?.progress)
 
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(root.reference, local, RepeatAction.Stop))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(root.reference, local, RepeatAction.Stop))
         val stopped = workspace.snapshot.value.tasks.first { it.id == root.id }
         assertFalse(workspace.plan(local).status(stopped)!!.ended)
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(stopped.reference, local, RepeatAction.Resume))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(stopped.reference, local, RepeatAction.Resume))
         val resumed = workspace.snapshot.value.tasks.first { it.id == root.id }
         val expired = requireNotNull(workspace.plan(local).status(resumed))
         assertTrue(expired.ended)
@@ -100,27 +100,27 @@ class RepeatPlanTest {
         val root = Task("study", "学习", repeatSchedule = RepeatSchedule(weekly, monday))
         val arrangement = Arrangement(monday, root.id, 0, "核对两页资料")
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = listOf(root), arrangements = listOf(arrangement))) { monday }
-        assertEquals(TaskResult.Saved, workspace.setProgress(root.reference, 2, monday))
-        assertEquals(TaskResult.Saved, workspace.changeToday(root.reference, monday, TodayAction.Defer))
+        assertEquals(TaskResult.Saved, workspace.operations.setProgress(root.reference, 2, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(root.reference, monday, TodayAction.Defer))
         assertEquals(arrangement.copy(deferredByTaskId = root.id), workspace.plan(monday).displayedArrangements().single())
-        assertEquals(TaskResult.Saved, workspace.changeToday(root.reference, monday, TodayAction.Enqueue))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(root.reference, monday, TodayAction.Enqueue))
         val requeued = workspace.plan(monday).displayedArrangements().single()
         assertEquals(arrangement.scope, requeued.scope)
         assertFalse(requeued.deferred)
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(root.reference, monday, RepeatAction.Skip))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(root.reference, monday, RepeatAction.Skip))
         assertTrue(workspace.plan(monday).displayedArrangements().isEmpty())
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(root.reference, monday, RepeatAction.UndoSkip))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(root.reference, monday, RepeatAction.UndoSkip))
         assertEquals(listOf(requeued), workspace.plan(monday).displayedArrangements())
         val excluded = weekly.copy(weekdays = setOf(DayOfWeek.THURSDAY))
-        assertEquals(TaskResult.Saved, workspace.editTask(edit(root, excluded)))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit(root, excluded)))
         assertTrue(workspace.plan(monday).displayedArrangements().isEmpty())
         val rescheduled = workspace.snapshot.value.tasks.first()
-        assertEquals(TaskResult.Saved, workspace.editTask(edit(rescheduled, weekly)))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit(rescheduled, weekly)))
         val restored = workspace.snapshot.value.tasks.first()
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(restored.reference, monday, RepeatAction.Stop))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(restored.reference, monday, RepeatAction.Stop))
         assertTrue(workspace.plan(monday).displayedArrangements().isEmpty())
         val stopped = workspace.snapshot.value.tasks.first()
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(stopped.reference, monday, RepeatAction.Resume))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(stopped.reference, monday, RepeatAction.Resume))
         assertEquals(2, workspace.plan(monday).displayTask(stopped).progress)
         assertEquals(listOf(requeued), workspace.plan(monday).displayedArrangements())
         assertTrue(workspace.plan(monday).completed(root.id).isEmpty())
@@ -132,10 +132,10 @@ class RepeatPlanTest {
         val root = Task("study", "学习", repeatSchedule = RepeatSchedule(RepeatRule(RepeatFrequency.Daily), monday))
         val step = Task("read", "阅读", parentId = root.id)
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = listOf(root, step))) { local }
-        assertEquals(TaskResult.Saved, workspace.changeToday(step.reference, local, TodayAction.Enqueue))
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, true, local))
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, local))
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(root.reference, local, RepeatAction.Stop))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(step.reference, local, TodayAction.Enqueue))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(step.reference, true, local))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, true, local))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(root.reference, local, RepeatAction.Stop))
 
         val stopped = workspace.snapshot.value.tasks.first { it.id == root.id }
         val stoppedToday = workspace.plan(local)
@@ -150,7 +150,7 @@ class RepeatPlanTest {
         assertTrue(reopened.plan(local).displayedArrangements().isEmpty())
         assertEquals(monday, reopened.plan(local).completed(root.id).single().completedOn)
         local = monday.plusDays(2)
-        assertEquals(TaskResult.Saved, reopened.changeRepeat(stopped.reference, local, RepeatAction.Resume))
+        assertEquals(TaskResult.Saved, reopened.operations.changeRepeat(stopped.reference, local, RepeatAction.Resume))
         val resumed = reopened.snapshot.value.tasks.first { it.id == root.id }
         val today = reopened.plan(local)
         assertEquals(local, today.status(resumed)?.due)
@@ -159,7 +159,7 @@ class RepeatPlanTest {
         assertEquals(monday, today.completed(root.id).single().completedOn)
         assertEquals(listOf(monday), reopened.snapshot.value.repeatEvents.map { it.due }.distinct())
 
-        assertTrue(reopened.deleteTasks(listOf(TaskDeletionRequest(resumed.reference, listOf(step.reference)))).errors.isEmpty())
+        assertTrue(reopened.operations.deleteTasks(listOf(TaskDeletionRequest(resumed.reference, listOf(step.reference)))).errors.isEmpty())
         assertTrue(reopened.snapshot.value.tasks.isEmpty())
         assertTrue(reopened.snapshot.value.repeatEvents.isEmpty())
         assertTrue(reopened.snapshot.value.arrangements.isEmpty())
@@ -181,19 +181,19 @@ class RepeatPlanTest {
             tasks = listOf(root, branch, leaf, skipped), repeatEvents = olderEvents, arrangements = arrangements,
         )) { monday }
 
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(leaf.reference, true, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(leaf.reference, true, monday))
         assertFalse(workspace.plan(monday).displayTask(branch).done)
         assertFalse(workspace.plan(monday).displayTask(root).done)
         assertEquals(listOf(olderEvents.first()), workspace.plan(monday).completed(root.id))
-        assertEquals(TaskResult.Failed(TaskError.RepeatUnavailable), workspace.editTask(edit(leaf, weekly)))
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(skipped.reference, monday, RepeatAction.Skip))
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(branch.reference, monday, RepeatAction.Skip))
+        assertEquals(TaskResult.Failed(TaskError.RepeatUnavailable), workspace.operations.editTask(edit(leaf, weekly)))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(skipped.reference, monday, RepeatAction.Skip))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(branch.reference, monday, RepeatAction.Skip))
         assertTrue(workspace.plan(monday).status(leaf)!!.skipped)
         assertFalse(workspace.plan(monday).displayedArrangements().any { it.taskId == leaf.id })
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, monday))
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, true, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(root.reference, true, monday))
         val adding = edit(root, daily).copy(steps = listOf("汇总"))
-        assertEquals(TaskResult.Saved, workspace.editTask(adding))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(adding))
 
         val completed = workspace.plan(monday)
         val tasks = workspace.snapshot.value.tasks
@@ -202,10 +202,10 @@ class RepeatPlanTest {
         assertFalse(completed.status(skipped)!!.skipped)
         assertFalse(completed.status(skipped)!!.directlySkipped)
         assertTrue(completed.displayedArrangements().containsAll(arrangements))
-        assertEquals(TaskResult.Failed(TaskError.ParentCompleted), workspace.setTaskCompleted(leaf.reference, false, monday))
+        assertEquals(TaskResult.Failed(TaskError.ParentCompleted), workspace.operations.setTaskCompleted(leaf.reference, false, monday))
 
         val rootAfterAdd = tasks.first { it.id == root.id }
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(rootAfterAdd.reference, false, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(rootAfterAdd.reference, false, monday))
         val restored = workspace.plan(monday)
         assertTrue(tasks.all { restored.displayTask(it).progress == 0 })
         assertTrue(restored.status(branch)!!.directlySkipped)
@@ -224,13 +224,13 @@ class RepeatPlanTest {
         val extra = Task("extra", "回复邮件")
         val initial = WorkspaceSnapshot(tasks = listOf(first, skipped, third, extra))
         val workspace = InMemoryWorkspace(initial) { monday }
-        assertEquals(TaskResult.Saved, workspace.setProgress(skipped.reference, 2, monday))
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(skipped.reference, monday, RepeatAction.Skip))
-        assertEquals(TaskResult.Saved, workspace.changeToday(third.reference, monday, TodayAction.Earlier))
-        assertEquals(TaskResult.Saved, workspace.changeToday(extra.reference, monday, TodayAction.Enqueue))
+        assertEquals(TaskResult.Saved, workspace.operations.setProgress(skipped.reference, 2, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(skipped.reference, monday, RepeatAction.Skip))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(third.reference, monday, TodayAction.Earlier))
+        assertEquals(TaskResult.Saved, workspace.operations.changeToday(extra.reference, monday, TodayAction.Enqueue))
 
         val reopened = InMemoryWorkspace(workspace.snapshot.value) { monday }
-        assertEquals(TaskResult.Saved, reopened.changeRepeat(skipped.reference, monday, RepeatAction.UndoSkip))
+        assertEquals(TaskResult.Saved, reopened.operations.changeRepeat(skipped.reference, monday, RepeatAction.UndoSkip))
         val restored = reopened.plan(monday).displayedArrangements().sortedBy(Arrangement::position)
         assertEquals(listOf(third.id, skipped.id, first.id, extra.id), restored.map(Arrangement::taskId))
         assertEquals(2, reopened.plan(monday).displayTask(skipped).progress)
@@ -258,11 +258,11 @@ class RepeatPlanTest {
         )
         val workspace = InMemoryWorkspace(original) { monday }
 
-        val expired = workspace.setTodaySkipped(listOf(root.reference), monday.minusDays(1), true)
+        val expired = workspace.operations.setTodaySkipped(listOf(root.reference), monday.minusDays(1), true)
         assertEquals(listOf(TaskError.DateChanged), expired.errors)
         assertEquals(original, workspace.readSnapshot())
 
-        val result = workspace.setTodaySkipped(
+        val result = workspace.operations.setTodaySkipped(
             listOf(root.reference, nested.reference, other.reference.copy(version = -1)), monday, true,
         )
         assertEquals(listOf(root.reference), result.applied)
@@ -271,7 +271,7 @@ class RepeatPlanTest {
         assertEquals(listOf(queued.last()), workspace.plan(monday).displayedArrangements())
         assertEquals(original.arrangements, workspace.readSnapshot().arrangements)
 
-        val undone = workspace.setTodaySkipped(result.applied, monday, false)
+        val undone = workspace.operations.setTodaySkipped(result.applied, monday, false)
         assertEquals(result.applied, undone.applied)
         assertTrue(undone.errors.isEmpty())
         assertEquals(queued.filterNot { it.taskId == hidden.id }, workspace.plan(monday).displayedArrangements())
@@ -284,7 +284,7 @@ class RepeatPlanTest {
         var local = monday
         val task = Task("review", "复习", repeatSchedule = RepeatSchedule(weekly, monday))
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = listOf(task))) { local }
-        assertEquals(TaskResult.Saved, workspace.changeRepeat(task.reference, local, RepeatAction.Skip))
+        assertEquals(TaskResult.Saved, workspace.operations.changeRepeat(task.reference, local, RepeatAction.Skip))
 
         local = monday.plusDays(1)
         val skipped = requireNotNull(workspace.plan(local).status(task))
@@ -294,7 +294,7 @@ class RepeatPlanTest {
         assertEquals(monday.plusDays(3), skipped.nextDue)
         assertEquals(
             TaskResult.Failed(TaskError.RepeatUnavailable),
-            workspace.setTaskCompleted(task.reference, true, monday),
+            workspace.operations.setTaskCompleted(task.reference, true, monday),
         )
 
         local = monday.plusDays(3)
@@ -308,18 +308,18 @@ class RepeatPlanTest {
     fun removingLastStepRestartsManualProgressOfUnfinishedRoundOnly() = runBlocking {
         val task = Task("review", "复习", repeatSchedule = RepeatSchedule(weekly, monday))
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = listOf(task))) { monday }
-        assertEquals(TaskResult.Saved, workspace.setProgress(task.reference, 3, monday))
-        assertEquals(TaskResult.Saved, workspace.editTask(edit(task, weekly).copy(steps = listOf("核对笔记"))))
+        assertEquals(TaskResult.Saved, workspace.operations.setProgress(task.reference, 3, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit(task, weekly).copy(steps = listOf("核对笔记"))))
         val beforeDelete = workspace.snapshot.value.tasks
         val root = beforeDelete.first()
-        assertTrue(workspace.deleteTasks(listOf(TaskDeletionRequest(beforeDelete.last().reference, emptyList()))).errors.isEmpty())
+        assertTrue(workspace.operations.deleteTasks(listOf(TaskDeletionRequest(beforeDelete.last().reference, emptyList()))).errors.isEmpty())
         assertEquals(0, workspace.plan(monday).displayTask(root).progress)
 
         val leaf = workspace.snapshot.value.tasks.single()
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(leaf.reference, true, monday))
-        assertEquals(TaskResult.Saved, workspace.editTask(edit(leaf, weekly).copy(steps = listOf("整理错题"))))
+        assertEquals(TaskResult.Saved, workspace.operations.setTaskCompleted(leaf.reference, true, monday))
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit(leaf, weekly).copy(steps = listOf("整理错题"))))
         val latestStep = workspace.snapshot.value.tasks.last()
-        assertTrue(workspace.deleteTasks(listOf(TaskDeletionRequest(latestStep.reference, emptyList()))).errors.isEmpty())
+        assertTrue(workspace.operations.deleteTasks(listOf(TaskDeletionRequest(latestStep.reference, emptyList()))).errors.isEmpty())
         assertEquals(4, workspace.plan(monday).displayTask(leaf).progress)
         assertEquals(1, workspace.plan(monday).completed(leaf.id).size)
     }

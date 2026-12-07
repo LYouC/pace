@@ -98,8 +98,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pace.app.domain.Arrangement as TaskArrangement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pace.app.data.DetailAction
-import com.pace.app.data.DetailActionResult
+import com.pace.app.domain.DetailAction
+import com.pace.app.domain.DetailActionResult
 import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.ThemeMode
 import com.pace.app.domain.Task

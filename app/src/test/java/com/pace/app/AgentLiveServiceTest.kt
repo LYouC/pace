@@ -6,7 +6,8 @@ import com.pace.app.agent.AgentToolRunner
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
 import com.pace.app.data.ModelSettings
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceView
 import com.pace.app.domain.Task
 import java.io.File
 import java.time.LocalDate
@@ -56,10 +57,10 @@ class AgentLiveServiceTest {
             settings.getValue("XIXU_API_KEY"),
         )
         val message = MessageRow("live-test", "test", "User", text, 0, false, report.id, "Running")
-        val context = AgentContext(snapshot, today.atTime(10, 0).atZone(ZoneId.of("Asia/Shanghai")), report.id, null, "")
+        val context = AgentContext(WorkspaceView(snapshot, today), today.atTime(10, 0).atZone(ZoneId.of("Asia/Shanghai")), report.id, null, "")
         return withTimeout(120_000L) {
             AgentToolRunner().respond(
-                model, message, snapshot, context, AgentConversationContext(recent = listOf(message)),
+                model, message, context, AgentConversationContext(recent = listOf(message)),
                 readConversation = { _, _ -> emptyList() }, onPreview = {},
             )
         }

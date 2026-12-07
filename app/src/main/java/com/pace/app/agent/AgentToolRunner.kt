@@ -5,11 +5,11 @@ import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.streaming.StreamFrame
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
-import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.WorkspaceView
+import com.pace.app.domain.ProposedTask
 import com.pace.app.domain.Arrangement
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.RepeatFrequency
-import com.pace.app.domain.RepeatPlan
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskTree
@@ -34,20 +34,20 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
     suspend fun respond(
         credentials: ModelCredentials,
         request: MessageRow,
-        snapshot: WorkspaceSnapshot,
         context: AgentContext,
         conversation: AgentConversationContext,
         readConversation: suspend (String, Int) -> List<MessageRow>,
         onPreview: (String) -> Unit,
         onRequest: ((String) -> Unit)? = null,
     ): PreparedTurn {
+        val workspace = context.workspace
         val prompt = Prompt.builder(request.id).system(systemPrompt(context, conversation))
         (conversation.recent.filterNot { it.id == request.id } + request).forEach { message ->
             if (message.role == MessageRole.User.name) prompt.user(message.text) else prompt.assistant(message.text)
         }
         val staged = linkedMapOf<String, AgentChangeProposal>()
         val saved = conversation.groups.associateBy { it.id }
-        val tree = TaskTree(snapshot.tasks)
+        val tree = workspace.tree
         val savedCards = conversation.pending.filter { it.groupId != null }
         val rootOf = { id: String -> tree[id]?.let { tree.root(it).id } ?: id }
 
@@ -66,7 +66,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
             }
             val id = groupId ?: "${request.id}/proposal/$step/$index"
             val proposal = AgentChangeProposal.preview(
-                snapshot, context.date, actions, ProposalVersion(id, "${request.id}/$step/$index"),
+                workspace, actions, ProposalVersion(id, "${request.id}/$step/$index"),
                 if (pending != null) pending.replaces else previous?.version, reason,
             )
             val claimed = proposal.tasks.mapTo(hashSetOf(), ProposedTask::id)
@@ -131,12 +131,12 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
                 val receipt = try {
                     val args = call.argsJson
                     when (call.tool) {
-                        "findTasks" -> findTasks(snapshot, args, context.date)
+                        "findTasks" -> findTasks(workspace, args)
                         "getTask" -> {
                             args.allowed("taskId")
                             val id = args.required("taskId")
                             val rootId = rootOf(id)
-                            val details = readTask(snapshot, id, context.date)
+                            val details = readTask(workspace, id, context.date)
                             val groups = savedCards.filter { rootOf(it.taskId) == rootId && it.groupId !in staged }
                                 .mapNotNull { saved[it.groupId] }.distinctBy { it.id }.map { group ->
                                     groupJson(group.version, group.commands)
@@ -145,7 +145,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
                                 }
                             JsonObject(details + ("pendingGroups" to JsonArray(groups)))
                         }
-                        "listArrangements" -> listArrangements(snapshot, context, args)
+                        "listArrangements" -> listArrangements(workspace, context, args)
                         "readConversation" -> {
                             args.allowed("before", "limit")
                             val before = args.string("before") ?: conversation.recent.firstOrNull()?.id
@@ -158,7 +158,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
                                 }
                             })
                         }
-                        "calculateCapacity" -> calculate(snapshot, context.date, args)
+                        "calculateCapacity" -> calculate(workspace, args)
                         "proposeChange" -> propose(args, step, index)
                         else -> error("未知工具")
                     }
@@ -175,13 +175,12 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
         throw ModelFailure("模型未能在本轮调用上限内完成回复")
     }
 
-    private fun findTasks(snapshot: WorkspaceSnapshot, args: JsonObject, date: LocalDate): JsonObject {
+    private fun findTasks(workspace: WorkspaceView, args: JsonObject): JsonObject {
         args.allowed("query", "status", "cursor")
         val query = args.string("query")?.trim().orEmpty()
         val status = args.string("status")
         if (status != null && status !in setOf("open", "completed")) throw ModelFailure("状态须为 open 或 completed")
-        val repeat = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, date)
-        val matches = snapshot.tasks.asSequence().map(repeat::displayTask)
+        val matches = workspace.tasks.asSequence()
             .filter { it.title.contains(query, ignoreCase = true) && (status == null || it.done == (status == "completed")) }
             .sortedWith(compareByDescending<Task> { it.title.equals(query, ignoreCase = true) }.thenBy(Task::id)).toList()
         val offset = args.string("cursor")?.let { cursor ->
@@ -202,26 +201,25 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
         }
     }
 
-    private fun listArrangements(snapshot: WorkspaceSnapshot, context: AgentContext, args: JsonObject): JsonObject {
+    private fun listArrangements(workspace: WorkspaceView, context: AgentContext, args: JsonObject): JsonObject {
         args.allowed("from", "to", "status", "offset")
         val from = args.day("from") ?: throw ModelFailure("请提供起始日期")
         val to = args.day("to") ?: throw ModelFailure("请提供结束日期")
         if (to < from) throw ModelFailure("结束日期必须在起始日期之后")
         val status = args.string("status")
         if (status != null && status !in setOf("pending", "deferred", "completed")) throw ModelFailure("安排状态不支持")
-        val repeat = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, context.date)
-        val tasks = snapshot.tasks.associateBy(Task::id)
-        val displayedToday = repeat.displayedArrangements().filter { it.date == context.date }
+        val tasks = workspace.tasks.associateBy(Task::id)
+        val displayedToday = workspace.displayedArrangements.filter { it.date == context.date }
         val effectivePending = context.pendingArrangements.mapTo(hashSetOf()) { it.taskId to it.date }
-        val entries = (snapshot.arrangements + displayedToday).distinctBy { it.taskId to it.date }
+        val entries = (workspace.savedArrangements() + displayedToday).distinctBy { it.taskId to it.date }
             .filter { it.date in from..to || context.date in from..to && (it.taskId to it.date) in effectivePending }
             .sortedWith(compareBy(Arrangement::date, Arrangement::position, Arrangement::taskId))
             .mapNotNull { entry ->
                 val task = tasks[entry.taskId] ?: return@mapNotNull null
                 val state = when {
                     entry.deferred -> "deferred"
-                    task.done || snapshot.repeatEvents.any { it.taskId == task.id && it.due == entry.date && it.progress == 4 } -> "completed"
-                    repeat.status(task)?.skipped == true && entry.date == context.date -> "skipped"
+                    workspace.completedOn(task, entry.date) -> "completed"
+                    workspace.status(task)?.skipped == true && entry.date == context.date -> "skipped"
                     else -> "pending"
                 }
                 if (status != null && status != state) return@mapNotNull null
@@ -237,31 +235,30 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
         }
     }
 
-    private fun readTask(snapshot: WorkspaceSnapshot, id: String, date: LocalDate): JsonObject {
-        val tree = TaskTree(snapshot.tasks)
+    private fun readTask(workspace: WorkspaceView, id: String, date: LocalDate): JsonObject {
+        val tree = workspace.tree
         val task = tree[id] ?: return error("找不到该任务")
         val root = tree.root(task)
-        val repeat = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, date)
-        val displayed = repeat.displayTask(task)
-        val steps = tree.descendants(task).map(repeat::displayTask)
+        val displayed = task
+        val steps = tree.descendants(task)
         val subtree = TaskTree(listOf(displayed) + steps)
-        val ancestorCompleted = tree.ancestorsOf(task).any { repeat.status(it)?.progress == 4 }
+        val ancestorCompleted = tree.ancestorsOf(task).any { workspace.status(it)?.progress == 4 }
         val taskIds = steps.mapTo(hashSetOf(id), Task::id)
-        val saved = snapshot.arrangements.filter { it.taskId in taskIds }
+        val saved = workspace.savedArrangements().filter { it.taskId in taskIds }
         val savedToday = saved.filter { it.date == date }.mapTo(hashSetOf(), Arrangement::taskId)
-        val effectiveToday = repeat.displayedArrangements().filter { it.date == date && it.taskId in taskIds }
+        val effectiveToday = workspace.displayedArrangements.filter { it.date == date && it.taskId in taskIds }
         val effectiveIds = effectiveToday.mapTo(hashSetOf(), Arrangement::taskId)
         val arrangements = saved + effectiveToday.filter { it.taskId !in savedToday }
         return buildJsonObject {
-            put("task", taskJson(displayed, subtree.percent(displayed), completedOn = snapshot.ordinaryCompletedOn[id]))
+            put("task", taskJson(displayed, subtree.percent(displayed), completedOn = workspace.ordinaryCompletedOn[id]))
             put("steps", JsonArray(steps.map { step ->
-                val canAct = repeat.status(step)?.let { it.canAct && !ancestorCompleted && !subtree.hasCompletedAncestor(step) }
-                taskJson(step, subtree.percent(step), canAct, snapshot.ordinaryCompletedOn[step.id])
+                val canAct = workspace.status(step)?.let { it.canAct && !ancestorCompleted && !subtree.hasCompletedAncestor(step) }
+                taskJson(step, subtree.percent(step), canAct, workspace.ordinaryCompletedOn[step.id])
             }))
             put("arrangements", JsonArray(arrangements.map { arrangement ->
                 if (arrangement.date != date) return@map arrangementJson(arrangement)
                 val item = requireNotNull(subtree[arrangement.taskId])
-                val status = repeat.status(item)
+                val status = workspace.status(item)
                 val active = item.id in effectiveIds
                 val todayState = when {
                     status?.skipped == true -> "skipped"
@@ -291,14 +288,14 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
                     }
                 })
             }
-            repeat.status(task)?.let {
+            workspace.status(task)?.let {
                 put("dueDate", it.due?.toString())
                 put("nextDue", it.nextDue?.toString())
                 put("canAct", it.canAct && !ancestorCompleted)
                 put("stopped", it.stopped)
                 put("ended", it.ended)
                 put("skipped", it.skipped)
-                val completed = repeat.completed(it.rootId)
+                val completed = workspace.completedRounds(it.rootId)
                 put("completedCount", completed.size)
                 put("completedRounds", JsonArray(completed.take(10).map { event ->
                     buildJsonObject {
@@ -310,13 +307,12 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
         }
     }
 
-    private fun calculate(snapshot: WorkspaceSnapshot, date: LocalDate, args: JsonObject): JsonObject {
+    private fun calculate(workspace: WorkspaceView, args: JsonObject): JsonObject {
         args.allowed("availableMinutes", "tasks")
         val available = args.minutes("availableMinutes")
         if (args["tasks"] !is JsonArray) throw ModelFailure("请提供任务估时列表")
-        val byId = snapshot.tasks.associateBy(Task::id)
-        val repeat = RepeatPlan(snapshot.tasks, snapshot.repeatEvents, snapshot.arrangements, date)
-        val tree = TaskTree(snapshot.tasks)
+        val byId = workspace.tasks.associateBy(Task::id)
+        val tree = workspace.tree
         val estimates = args.array("tasks").map { input ->
             input.allowed("taskId", "minutes", "includesSteps")
             val task = byId[input.required("taskId")] ?: throw ModelFailure("估时引用了不存在的任务")
@@ -329,7 +325,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
             Estimate(task, minutes, includesSteps)
         }
         if (estimates.distinctBy { it.task.id }.size != estimates.size) throw ModelFailure("每项任务只提交一次估时")
-        val open = estimates.filterNot { repeat.displayTask(it.task).done }
+        val open = estimates.filterNot { it.task.done }
         val covering = open.filter(Estimate::includesSteps).mapTo(hashSetOf()) { it.task.id }
         val (tasks, included) = open.partition { item -> tree.ancestorsOf(item.task).none { it.id in covering } }
         val total = tasks.sumOf { it.minutes.toLong() }
