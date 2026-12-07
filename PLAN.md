@@ -17,6 +17,8 @@ pace 将竖版原型移植为 Android 17（API 37）原生应用。首版按触�
 
 GitHub 试用分发由 `v*` 标签触发。使用仓库签名 Secrets 构建并验签，验收时核对 Release 的 `pace.apk` 和首页下载入口。配置见[发布说明](app/README.md#github-actions-发布)。
 
+安装后核对 pace 启动器图标在常规形状和系统主题着色下的辨识度。设计源稿见[应用图标](docs/assets/pace-icon.svg)。
+
 视觉按相同内容和宽度逐图核对，重点检查卡片层级、控件位置、间距与浅深主题。Android 系统栏、日期选择器和触控尺寸遵循平台交互。
 
 ## 原型对齐顺序

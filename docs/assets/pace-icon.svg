@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="18 18 72 72" role="img" aria-labelledby="pace-icon-title">
+  <title id="pace-icon-title">pace 应用图标</title>
+  <defs>
+    <linearGradient id="forest" gradientUnits="userSpaceOnUse" x1="18" y1="18" x2="90" y2="90">
+      <stop stop-color="#426047"/>
+      <stop offset="1" stop-color="#233029"/>
+    </linearGradient>
+  </defs>
+  <rect x="18" y="18" width="72" height="72" rx="19" fill="url(#forest)"/>
+  <path d="M41 76 V48.5 C41 39.4 48.4 32 57.5 32 C66.6 32 74 39.4 74 48.5 C74 57.6 66.6 65 57.5 65 H53"
+        fill="none" stroke="#F9F6EF" stroke-width="7.5" stroke-linecap="round"/>
+  <path d="M34 65 A4 4 0 1 1 26 65 A4 4 0 1 1 34 65 Z" fill="#BED7A8"/>
+</svg>

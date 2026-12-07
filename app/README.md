@@ -34,6 +34,7 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 ## 装配
 
+- 应用图标以[品牌 SVG](../docs/assets/pace-icon.svg)为源稿。Android 启动器使用相同标记的[自适应图标](src/main/res/mipmap-anydpi-v26/ic_launcher.xml)，其前景也用于系统主题着色。更新图标时同步 SVG 和 Android 矢量资源。
 - [PaceApplication.kt](src/main/java/com/pace/app/PaceApplication.kt) 装配 Room、设备日期、工作区、模型设置和 Agent。
 - [MainActivity.kt](src/main/java/com/pace/app/MainActivity.kt) 接入 Compose、系统栏及 ViewModel。
 - [AndroidManifest.xml](src/main/AndroidManifest.xml) 声明启动入口、网络和备份配置。
