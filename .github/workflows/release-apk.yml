@@ -52,6 +52,24 @@ jobs:
             sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
           fi
 
+      - name: 配置 CI 依赖仓库
+        run: |
+          cat > "$RUNNER_TEMP/pace-ci-repositories.gradle" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+              settings.pluginManagement.repositories {
+                  clear()
+                  mavenCentral()
+                  google()
+                  gradlePluginPortal()
+              }
+              settings.dependencyResolutionManagement.repositories {
+                  clear()
+                  mavenCentral()
+                  google()
+              }
+          }
+          GRADLE
+
       - name: 构建并验证签名 APK
         env:
           PACE_RELEASE_KEYSTORE_BASE64: ${{ secrets.PACE_RELEASE_KEYSTORE_BASE64 }}
@@ -71,7 +89,7 @@ jobs:
           printf '%s' "$PACE_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$PACE_RELEASE_KEYSTORE"
           unset PACE_RELEASE_KEYSTORE_BASE64
 
-          ./gradlew --no-daemon :app:assembleRelease
+          ./gradlew --no-daemon --stacktrace --init-script "$RUNNER_TEMP/pace-ci-repositories.gradle" :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           cp "$apk" "$RUNNER_TEMP/pace.apk"
