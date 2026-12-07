@@ -145,7 +145,7 @@ internal class AgentCoordinator(
         }
     }
 
-    fun decideCard(id: String, accept: Boolean) = safely { store.decideCard(id, accept) }
+    fun decideGroup(version: ProposalVersion, accept: Boolean) = safely { store.decideGroup(version, accept) }
 
     fun cancel() {
         turn?.cancel()
@@ -165,18 +165,6 @@ internal class AgentCoordinator(
                     ?: return@withContext null
                 buildString {
                     append(context(snapshot, focus, draft).text())
-                    val memory = conversation.memory
-                    if (memory.summary.isNotBlank()) {
-                        appendLine("\n会话摘要")
-                        appendLine(memory.summary)
-                    }
-                    memory.taskDraft?.let {
-                        appendLine("\n待创建任务")
-                        appendLine(it.title)
-                        if (it.description.isNotBlank()) appendLine(it.description)
-                        it.startDate?.let { date -> appendLine("预计开始 $date") }
-                        it.expectedDate?.let { date -> appendLine("预计完成 $date") }
-                    }
                     if (conversation.pending.isNotEmpty()) {
                         appendLine("\n待确认调整")
                         conversation.pending.forEach { appendLine("${it.taskTitle}\n${it.scope}") }
@@ -262,8 +250,13 @@ internal class AgentCoordinator(
                     }
                     if (credentials == null) {
                         val text = collectAnswer(current)
-                        val proposal = if (current.optimize) withContext(Dispatchers.Default) { context.proposal() } else null
-                        PreparedTurn(text, listOfNotNull(proposal))
+                        val proposal = if (current.optimize) context.demoProposal()?.let { (actions, reason) ->
+                            AgentChangeProposal.preview(
+                                snapshot, context.date, actions,
+                                ProposalVersion("${current.id}/demo", current.id), null, reason,
+                            )
+                        } else null
+                        PreparedTurn(text, proposals = listOfNotNull(proposal))
                     } else {
                         val conversation = store.context(current.sessionId) ?: throw TurnFailure("该对话已删除")
                         val onRequest: ((String) -> Unit)? = if (captureModelRequests) {

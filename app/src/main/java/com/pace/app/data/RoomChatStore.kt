@@ -2,25 +2,23 @@ package com.pace.app.data
 
 import androidx.room.Dao
 import androidx.room.ColumnInfo
-import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Upsert
 import androidx.room.withTransaction
-import com.pace.app.agent.AgentCommands
+import com.pace.app.agent.AgentChangeProposal
 import com.pace.app.agent.AgentConversationContext
-import com.pace.app.agent.CardDecision
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.MessageRole
 import com.pace.app.agent.ModelFailure
 import com.pace.app.agent.PreparedTurn
+import com.pace.app.agent.ProposalVersion
+import com.pace.app.agent.ProposedTask
 import com.pace.app.agent.RequestState
-import com.pace.app.agent.SessionMemory
-import com.pace.app.agent.TaskDraft
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
@@ -28,7 +26,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
-import kotlinx.serialization.json.JsonArray
 
 @Entity(tableName = "chat_sessions")
 internal data class SessionRow(
@@ -36,9 +33,7 @@ internal data class SessionRow(
     val title: String,
     val draft: String,
     val updatedAt: Long,
-    @ColumnInfo(defaultValue = "''") val memory: String = "",
     @ColumnInfo(defaultValue = "0") val activityOrder: Long = 0L,
-    @Embedded(prefix = "task_draft_") val taskDraft: TaskDraft? = null,
 )
 
 @Entity(
@@ -78,9 +73,27 @@ internal data class CardRow(
     val reason: String,
     val status: String,
     val error: String? = null,
+    val groupId: String? = null,
+    val groupRevision: String? = null,
+)
+
+@Entity(
+    tableName = "adjustment_groups",
+    foreignKeys = [ForeignKey(
+        entity = MessageRow::class, parentColumns = ["id"], childColumns = ["messageId"], onDelete = ForeignKey.CASCADE,
+    )],
+    indices = [Index("messageId")],
+)
+internal data class AdjustmentGroupRow(
+    @PrimaryKey val id: String,
+    val messageId: String,
+    val revision: String,
+    val date: String,
     val commands: String,
     val guard: String,
-)
+) {
+    val version get() = ProposalVersion(id, revision)
+}
 
 @Dao
 internal interface ChatDao {
@@ -104,12 +117,6 @@ internal interface ChatDao {
 
     @Query("UPDATE chat_sessions SET title = :title, updatedAt = :timestamp, activityOrder = :order WHERE id = :id")
     suspend fun updateActivity(id: String, title: String, timestamp: Long, order: Long)
-
-    @Query("""
-        UPDATE chat_sessions SET memory = :summary, task_draft_title = :title, task_draft_description = :description,
-            task_draft_startDate = :startDate, task_draft_expectedDate = :expectedDate WHERE id = :id
-    """)
-    suspend fun saveMemory(id: String, summary: String, title: String?, description: String?, startDate: String?, expectedDate: String?)
 
     @Query("DELETE FROM chat_sessions WHERE id = :id")
     suspend fun deleteSession(id: String)
@@ -171,14 +178,24 @@ internal interface ChatDao {
     @Query("SELECT * FROM adjustment_cards WHERE id = :id")
     suspend fun card(id: String): CardRow?
 
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertCards(cards: List<CardRow>)
+    @Upsert
+    suspend fun saveCards(cards: List<CardRow>)
+
+    @Query("DELETE FROM adjustment_cards WHERE id = :id")
+    suspend fun deleteCard(id: String)
+
+    @Query("SELECT * FROM adjustment_groups WHERE id = :id")
+    suspend fun adjustmentGroup(id: String): AdjustmentGroupRow?
+
+    @Query("SELECT * FROM adjustment_cards WHERE groupId = :groupId")
+    suspend fun groupCards(groupId: String): List<CardRow>
+
+    @Upsert
+    suspend fun saveGroup(group: AdjustmentGroupRow)
 
     @Query("UPDATE adjustment_cards SET status = :status, error = :error WHERE id = :id")
     suspend fun setCardStatus(id: String, status: String, error: String? = null)
 
-    @Query("UPDATE adjustment_cards SET commands = :commands, guard = :guard, scope = :scope WHERE id = :id")
-    suspend fun updateCard(id: String, commands: String, guard: String, scope: String)
 }
 
 internal class RoomChatStore(
@@ -196,19 +213,19 @@ internal class RoomChatStore(
     suspend fun recentMessages(id: String, count: Int = 12) = dao.recentMessages(id, count).asReversed()
     suspend fun earlierMessages(id: String, before: String, count: Int) =
         dao.earlierMessages(id, before, count).asReversed()
-    suspend fun memory(id: String) = dao.session(id)?.let { SessionMemory(it.memory, it.taskDraft) } ?: SessionMemory()
     suspend fun pendingCards(id: String) = dao.pendingCards(id)
 
     suspend fun context(id: String, limit: Int = AgentConversationContext.MessageLimit): AgentConversationContext? = db.withTransaction {
-        val session = dao.session(id) ?: return@withTransaction null
+        if (dao.session(id) == null) return@withTransaction null
         val history = recentMessages(id, limit + 1)
         val recent = history.takeLast(limit)
+        val pending = pendingCards(id)
         AgentConversationContext(
             recent = recent,
-            memory = SessionMemory(session.memory, session.taskDraft),
-            pending = pendingCards(id),
+            pending = pending,
             hasEarlierMessages = history.size > limit,
             decided = dao.decidedCards(recent.map(MessageRow::id)),
+            groups = pending.mapNotNull(CardRow::groupId).distinct().mapNotNull { dao.adjustmentGroup(it) },
         )
     }
 
@@ -262,27 +279,8 @@ internal class RoomChatStore(
     suspend fun endTurn(message: MessageRow, state: RequestState, error: String? = null) =
         dao.finishRunningRequest(message.id, state.name, error)
 
-    private suspend fun recordStaleCardAcceptance(sessionId: String, decision: CardDecision) {
-        val card = dao.card(decision.card.id) ?: return
-        if (card != decision.card || card.status != CardStatus.Pending.name ||
-            dao.message(card.messageId)?.sessionId != sessionId
-        ) return
-        val conflict = workspace.cardAcceptanceConflict(decision) ?: return
-        dao.setCardStatus(card.id, CardStatus.Failed.name, conflict.name)
-    }
-
-    suspend fun commit(message: MessageRow, reply: PreparedTurn) {
-        try {
-            db.withTransaction { commitRunningTurn(message, reply) }
-        } catch (failure: CardCommitFailure) {
-            db.withTransaction {
-                if (dao.card(failure.card.id) == failure.card) {
-                    dao.setCardStatus(failure.card.id, CardStatus.Failed.name, failure.error.name)
-                }
-            }
-            throw InvalidTask(failure.error)
-        }
-    }
+    suspend fun commit(message: MessageRow, reply: PreparedTurn) =
+        db.withTransaction { commitRunningTurn(message, reply) }
 
     private suspend fun commitRunningTurn(message: MessageRow, reply: PreparedTurn) {
         val request = dao.message(message.id) ?: return
@@ -292,75 +290,58 @@ internal class RoomChatStore(
         val assistantId = "${message.id}-assistant"
         val now = wallTime().toEpochMilli()
         val session = dao.session(message.sessionId) ?: return
-        reply.staleCardAcceptances.forEach { recordStaleCardAcceptance(session.id, it) }
-        if (reply.direct.isNotEmpty()) {
-            workspace.applyCommands(
-                reply.direct, requireNotNull(reply.date), requireNotNull(reply.directGuard), verifyDate = true, seed = message.id,
-            )
-        }
-        reply.decisions.forEach { decision ->
-            val card = decision.card
-            if (card.status != CardStatus.Pending.name || dao.card(card.id) != card ||
-                dao.message(card.messageId)?.sessionId != session.id
-            ) throw ModelFailure("待确认方案已处理或发生变化，请重新核实")
-            val result = applyCardDecision(card, decision.accept, decision.stepsOnly)
-            if (result is TaskResult.Failed) throw CardCommitFailure(card, result.error)
-        }
         dao.insertMessage(
             MessageRow(
                 assistantId, session.id, MessageRole.Assistant.name, reply.text, now, false, null, RequestState.Completed.name,
                 messageOrder = dao.nextMessageOrder(session.id),
             ),
         )
-        dao.insertCards(reply.adjustments.mapIndexed { i, event ->
-            CardRow(
-                "$assistantId-$i", assistantId, event.taskId, event.taskTitle, event.date.toString(),
-                event.scope, event.reason, CardStatus.Pending.name, commands = event.commands, guard = event.guard,
-            )
-        })
+        reply.proposals.forEach { saveProposal(session.id, assistantId, it) }
         dao.setRequestState(message.id, RequestState.Completed.name)
         dao.updateActivity(session.id, session.title, now, dao.nextActivityOrder())
-        if (reply.memory != null || reply.taskDraftUpdate != null) {
-            val draft = if (reply.taskDraftUpdate == null) session.taskDraft else reply.taskDraftUpdate.draft
-            dao.saveMemory(session.id, reply.memory ?: session.memory, draft?.title, draft?.description, draft?.startDate, draft?.expectedDate)
-        }
     }
 
-    suspend fun decideCard(id: String, accept: Boolean) = db.withTransaction {
-        val card = dao.card(id) ?: return@withTransaction
-        if (card.status != CardStatus.Pending.name) return@withTransaction
-        val result = applyCardDecision(card, accept)
-        if (result is TaskResult.Failed) dao.setCardStatus(id, CardStatus.Failed.name, result.error.name)
+    private suspend fun saveProposal(sessionId: String, messageId: String, proposal: AgentChangeProposal) {
+        val (id, revision) = proposal.version
+        val previous = dao.adjustmentGroup(id)
+        val pending = dao.pendingCards(sessionId)
+        val previousCards = pending.filter { it.groupId == id }
+        if (previous?.version != proposal.replaces ||
+            previous != null && (previousCards.isEmpty() || dao.message(previous.messageId)?.sessionId != sessionId)
+        ) throw ModelFailure("待确认方案已经变化，请重新核实")
+        val taskIds = proposal.tasks.mapTo(hashSetOf(), ProposedTask::id)
+        if (pending.any { it.groupId != null && it.groupId != id && it.taskId in taskIds }) {
+            throw ModelFailure("任务已有其他待确认方案，请先处理原方案")
+        }
+        val previousByTask = previousCards.associateBy(CardRow::taskId)
+        if (proposal.tasks.isEmpty() && previous == null) return
+        dao.saveGroup(AdjustmentGroupRow(id, messageId, revision, proposal.date.toString(), proposal.commands, proposal.guard))
+        previousCards.filterNot { it.taskId in taskIds }.forEach { dao.deleteCard(it.id) }
+        dao.saveCards(proposal.tasks.map { task ->
+            CardRow(
+                previousByTask[task.id]?.id ?: "$id/${task.id}", messageId, task.id, task.title,
+                proposal.date.toString(), task.changes, proposal.reason, CardStatus.Pending.name,
+                groupId = id, groupRevision = revision,
+            )
+        })
     }
 
-    private suspend fun applyCardDecision(card: CardRow, accept: Boolean, stepsOnly: Boolean = false): TaskResult {
-        if (!accept) {
-            dao.setCardStatus(card.id, CardStatus.Rejected.name)
-            return TaskResult.Saved
-        }
-        val result = try {
-            val actions = AgentCommands.decodeActions(card.commands)
-            val date = LocalDate.parse(card.date)
-            if (stepsOnly) {
-                val remaining = workspace.applyStepsOnly(actions, date, card.guard, card.id)
-                if (remaining.commands.isNotEmpty()) {
-                    dao.updateCard(card.id, JsonArray(remaining.commands).toString(), remaining.guard, remaining.summary)
-                    return TaskResult.Saved
-                }
-            } else {
-                workspace.applyCommands(actions, date, card.guard, verifyDate = false, seed = card.id)
+    suspend fun decideGroup(version: ProposalVersion, accept: Boolean) = db.withTransaction {
+        val group = dao.adjustmentGroup(version.id) ?: return@withTransaction
+        if (group.version != version) return@withTransaction
+        val cards = dao.groupCards(group.id)
+        if (cards.isEmpty() || cards.any {
+                it.status != CardStatus.Pending.name || it.groupRevision != version.revision
+            }) return@withTransaction
+        if (accept) {
+            val result = workspace.confirmProposal(group, cards)
+            if (result is TaskResult.Failed) {
+                cards.forEach { dao.setCardStatus(it.id, CardStatus.Pending.name, result.error.name) }
+                return@withTransaction
             }
-            TaskResult.Saved
-        } catch (failure: InvalidTask) {
-            TaskResult.Failed(failure.error)
-        } catch (_: IllegalArgumentException) {
-            TaskResult.Failed(TaskError.ArrangementUnavailable)
-        } catch (_: ModelFailure) {
-            TaskResult.Failed(TaskError.ArrangementUnavailable)
         }
-        if (result == TaskResult.Saved) dao.setCardStatus(card.id, CardStatus.Accepted.name)
-        return result
+        val status = if (accept) CardStatus.Accepted else CardStatus.Rejected
+        cards.forEach { dao.setCardStatus(it.id, status.name) }
     }
-}
 
-private class CardCommitFailure(val card: CardRow, val error: TaskError) : Exception()
+}

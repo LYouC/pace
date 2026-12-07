@@ -44,18 +44,27 @@ internal class AgentContext(
     val hasTodayWork = pending.isNotEmpty() || upcoming.isNotEmpty()
     val analysisRootIds: Set<String> = (pending + upcoming).mapTo(hashSetOf()) { tree.root(it).id }
     val outstandingPast get() = plan.outstandingPast
+    val pendingArrangements get() = pending.mapNotNull { plan.arrangement(it) }
 
-    fun proposal(): Adjustment? {
+    fun demoProposal(): Pair<List<kotlinx.serialization.json.JsonObject>, String>? {
         val task = upcoming.firstOrNull() ?: return null
         val step = tree.descendants(task).firstOrNull {
             !it.done && plan.arrangement(it)?.deferred != false
         }
         val target = step ?: task
-        return proposeArrangement(
-            snapshot, target.id, target.title, date, target.title,
-            if (step == null) "预计日期覆盖今天，可以为这项任务安排本次推进范围。"
-            else "「${task.title}」的预计日期覆盖今天，可以先完成这个步骤。",
-        )
+        val action = buildJsonObject {
+            put("type", "adjustTask")
+            put("taskId", target.id)
+            put("arrangements", JsonArray(listOf(buildJsonObject {
+                put("target", buildJsonObject {
+                    put("date", date.toString())
+                    put("scope", target.title)
+                })
+            })))
+        }
+        val reason = if (step == null) "预计日期覆盖今天，可以为这项任务安排本次推进范围。"
+            else "「${task.title}」的预计日期覆盖今天，可以先完成这个步骤。"
+        return listOf(action) to reason
     }
 
     private val renderedText by lazy { buildText() }
@@ -166,23 +175,4 @@ internal class AgentContext(
         )
         if (task.description.isNotBlank()) appendLine(task.description)
     }
-}
-
-internal fun proposeArrangement(
-    snapshot: WorkspaceSnapshot, taskId: String, title: String, date: LocalDate, scope: String, reason: String,
-): Adjustment {
-    val action = buildJsonObject {
-        put("type", "adjustTask")
-        put("mode", "proposal")
-        put("taskId", taskId)
-        put("arrangements", JsonArray(listOf(buildJsonObject {
-            put("target", buildJsonObject {
-                put("date", date.toString())
-                put("scope", scope)
-            })
-        })))
-    }
-    val actions = listOf(action)
-    return Adjustment(taskId, title, date, "安排到 $date · $scope", reason,
-        JsonArray(actions).toString(), AgentCommands.guard(snapshot, actions, date))
 }

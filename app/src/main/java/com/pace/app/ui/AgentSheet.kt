@@ -78,7 +78,7 @@ import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.MessageRole
 import com.pace.app.agent.RequestState
-import com.pace.app.agent.TaskDraft
+import com.pace.app.agent.ProposalVersion
 import com.pace.app.data.CardRow
 import com.pace.app.data.SessionRow
 import com.pace.app.domain.TaskError
@@ -136,12 +136,11 @@ internal fun AgentSheet(
                     val cards = view?.takeIf { it.sessionId == active.id }?.cards.orEmpty().groupBy(CardRow::messageId)
                     val turn = running?.takeIf { it.sessionId == active.id }
                     val otherTurn = running?.takeIf { it.sessionId != active.id }
-                    val taskDraft = active.taskDraft
                     val list = rememberLazyListState()
                     val onDraft: (String) -> Unit = { agent.saveDraft(active.id, it) }
                     val onOptimize: () -> Unit = { agent.send("", optimize = true) }
                     val onContext: () -> Unit = { contextSessionId = active.id }
-                    val messageCount = messages.size + listOfNotNull(taskDraft, turn, error).size
+                    val messageCount = messages.size + listOfNotNull(turn, error).size
                     var lastScrollCount by rememberSaveable { mutableIntStateOf(-1) }
                     var lastScrollError by rememberSaveable { mutableStateOf<String?>(null) }
                     LaunchedEffect(messageCount, error) {
@@ -188,12 +187,14 @@ internal fun AgentSheet(
                                     }
                                 }
                             }
-                            cards[message.id]?.forEach { card ->
-                                AdjustmentCard(card) { accept -> agent.decideCard(card.id, accept) }
+                            cards[message.id].orEmpty().groupBy { it.groupId ?: it.id }.values.forEach { group ->
+                                val first = group.first()
+                                val groupId = first.groupId
+                                val version = first.groupRevision
+                                AdjustmentCards(group) { accept ->
+                                    if (groupId != null && version != null) agent.decideGroup(ProposalVersion(groupId, version), accept)
+                                }
                             }
-                        }
-                        if (taskDraft != null) {
-                            item(key = "pending-task-draft") { PendingTaskDraft(taskDraft) }
                         }
                         if (turn != null) {
                             item {
@@ -293,19 +294,6 @@ private fun AgentHeader(onModelSettings: () -> Unit, onHistory: () -> Unit, onNe
 }
 
 @Composable
-private fun PendingTaskDraft(draft: TaskDraft) {
-    OutlinedCard {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("待创建任务", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelMedium)
-            Text(draft.title, style = MaterialTheme.typography.titleSmall)
-            if (draft.description.isNotBlank()) Text(draft.description)
-            draft.startDate?.let { Text("预计开始 $it") }
-            draft.expectedDate?.let { Text("预计完成 $it") }
-        }
-    }
-}
-
-@Composable
 private fun ChatComposer(
     draft: String,
     busy: Boolean,
@@ -370,43 +358,42 @@ private fun AgentShortcuts(busy: Boolean, onDraft: (String) -> Unit, onOptimize:
 }
 
 @Composable
-private fun AdjustmentCard(card: CardRow, onDecision: (Boolean) -> Unit) {
+private fun AdjustmentCards(cards: List<CardRow>, onDecision: (Boolean) -> Unit) {
+    val first = cards.first()
+    val target = if (cards.size == 1) first.taskTitle else "这组变更"
     OutlinedCard(Modifier.fillMaxWidth().padding(top = 4.dp), shape = RoundedCornerShape(12.dp)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(card.taskTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text(card.scope, style = MaterialTheme.typography.bodyMedium)
-            Text(card.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            when (CardStatus.valueOf(card.status)) {
-                CardStatus.Pending -> Row {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            cards.forEach { card ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(card.taskTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(card.scope, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (first.reason.isNotBlank()) {
+                Text(first.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val status = CardStatus.valueOf(first.status)
+            val reason = TaskError.entries.firstOrNull { it.name == first.error }?.message()
+            if (reason != null) {
+                Text(reason, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+            }
+            if (status == CardStatus.Pending && first.groupId != null) {
+                Row {
                     OutlinedButton(
                         onClick = { onDecision(true) },
                         shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.semantics { contentDescription = "接受${card.taskTitle}的调整" },
-                    ) { Text("接受", Modifier.clearAndSetSemantics { }) }
+                        modifier = Modifier.semantics { contentDescription = "确认" + target + "的调整" },
+                    ) { Text(if (cards.size == 1) "确认" else "确认这组变更", Modifier.clearAndSetSemantics { }) }
                     TextButton(
                         onClick = { onDecision(false) },
-                        modifier = Modifier.semantics { contentDescription = "拒绝${card.taskTitle}的调整" },
+                        modifier = Modifier.semantics { contentDescription = "拒绝" + target + "的调整" },
                     ) { Text("拒绝", Modifier.clearAndSetSemantics { }) }
                 }
-                CardStatus.Accepted, CardStatus.Rejected -> {
-                    val status = if (card.status == CardStatus.Accepted.name) "已接受" else "已拒绝"
-                    Text(status, Modifier.clearAndSetSemantics {
-                        contentDescription = "${card.taskTitle}的调整$status"
-                        liveRegion = LiveRegionMode.Polite
-                    })
-                }
-                CardStatus.Failed -> {
-                    val reason = TaskError.entries.firstOrNull { it.name == card.error }?.message()
-                    val status = listOfNotNull("执行失败", reason).joinToString(" · ")
-                    Text(
-                        status,
-                        Modifier.clearAndSetSemantics {
-                            contentDescription = "${card.taskTitle}的调整$status"
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+            } else {
+                Text(status.label, Modifier.clearAndSetSemantics {
+                    contentDescription = target + "的调整" + status.label
+                    liveRegion = LiveRegionMode.Polite
+                })
             }
         }
     }

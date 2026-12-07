@@ -16,10 +16,12 @@ import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.pace.app.agent.AgentChangeProposal
 import com.pace.app.agent.AgentCommands
-import com.pace.app.agent.CardDecision
 import com.pace.app.agent.ModelFailure
-import com.pace.app.agent.describeProposal
+import com.pace.app.agent.ProposedTask
 import androidx.room.withTransaction
 import com.pace.app.domain.Importance
 import com.pace.app.domain.Arrangement
@@ -198,14 +200,57 @@ internal interface TaskDao {
 @Database(
     entities = [
         TaskRow::class, ArrangementRow::class, RepeatEventRow::class,
-        SessionRow::class, MessageRow::class, CardRow::class,
+        SessionRow::class, MessageRow::class, CardRow::class, AdjustmentGroupRow::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 internal abstract class PaceDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun chatDao(): ChatDao
+}
+
+internal val AdjustmentGroupsMigration = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE archived_session_notes (
+                sessionId TEXT NOT NULL PRIMARY KEY,
+                summary TEXT NOT NULL,
+                title TEXT,
+                description TEXT,
+                startDate TEXT,
+                expectedDate TEXT,
+                FOREIGN KEY(sessionId) REFERENCES chat_sessions(id) ON DELETE CASCADE
+            )""",
+        )
+        db.execSQL(
+            """INSERT INTO archived_session_notes
+                SELECT id, memory, task_draft_title, task_draft_description, task_draft_startDate, task_draft_expectedDate
+                FROM chat_sessions WHERE memory != '' OR task_draft_title IS NOT NULL""",
+        )
+        db.execSQL("ALTER TABLE chat_sessions DROP COLUMN memory")
+        db.execSQL("ALTER TABLE chat_sessions DROP COLUMN task_draft_title")
+        db.execSQL("ALTER TABLE chat_sessions DROP COLUMN task_draft_description")
+        db.execSQL("ALTER TABLE chat_sessions DROP COLUMN task_draft_startDate")
+        db.execSQL("ALTER TABLE chat_sessions DROP COLUMN task_draft_expectedDate")
+        db.execSQL("UPDATE adjustment_cards SET status = 'Failed', error = 'Changed' WHERE status = 'Pending'")
+        db.execSQL("ALTER TABLE adjustment_cards DROP COLUMN commands")
+        db.execSQL("ALTER TABLE adjustment_cards DROP COLUMN guard")
+        db.execSQL("ALTER TABLE adjustment_cards ADD COLUMN groupId TEXT")
+        db.execSQL("ALTER TABLE adjustment_cards ADD COLUMN groupRevision TEXT")
+        db.execSQL(
+            """CREATE TABLE adjustment_groups (
+                id TEXT NOT NULL PRIMARY KEY,
+                messageId TEXT NOT NULL,
+                revision TEXT NOT NULL,
+                date TEXT NOT NULL,
+                commands TEXT NOT NULL,
+                guard TEXT NOT NULL,
+                FOREIGN KEY(messageId) REFERENCES chat_messages(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )""",
+        )
+        db.execSQL("CREATE INDEX index_adjustment_groups_messageId ON adjustment_groups(messageId)")
+    }
 }
 
 internal class RoomWorkspace(
@@ -249,52 +294,20 @@ internal class RoomWorkspace(
         ordinaryCompletedOn = mapNotNull { row -> row.task.completedOn?.let { row.task.id to LocalDate.parse(it) } }.toMap(),
     )
 
-    suspend fun applyCommands(
-        actions: List<JsonObject>, operationDate: LocalDate, guard: String, verifyDate: Boolean, seed: String,
-    ) {
+    suspend fun confirmProposal(group: AdjustmentGroupRow, cards: List<CardRow>): TaskResult {
         val current = dao.readWorkspace().toSnapshot()
-        val actualDate = calendar.today()
-        if (verifyDate && actualDate != operationDate) throw InvalidTask(TaskError.DateChanged)
-        val next = AgentCommands.applyGuarded(current, actions, operationDate, actualDate, guard, seed)
-        if (next != current) persistChange(current, next)
-    }
-
-    suspend fun cardAcceptanceConflict(decision: CardDecision): TaskError? {
-        val current = dao.readWorkspace().toSnapshot()
-        return try {
-            AgentCommands.previewCardAcceptance(current, decision, calendar.today())
-            null
+        val next = try {
+            AgentChangeProposal.applyConfirmed(
+                current, LocalDate.parse(group.date), calendar.today(), AgentCommands.decodeActions(group.commands),
+                group.id, group.guard, cards.map { ProposedTask(it.taskId, it.taskTitle, it.scope) },
+            )
         } catch (failure: InvalidTask) {
-            failure.error
-        }
-    }
-
-    suspend fun applyStepsOnly(
-        actions: List<JsonObject>, operationDate: LocalDate, guard: String, seed: String,
-    ): RemainingAdjustment {
-        val current = dao.readWorkspace().toSnapshot()
-        val split = AgentCommands.acceptStepsOnly(current, actions, operationDate, calendar.today(), guard, seed)
-        val preview = try {
-            AgentCommands.apply(split.snapshot, split.remaining, operationDate, operationDate, seed)
-        } catch (_: InvalidTask) {
-            null
+            return TaskResult.Failed(failure.error)
         } catch (_: ModelFailure) {
-            null
+            return TaskResult.Failed(TaskError.Changed)
         }
-        val summary = buildList {
-            add("已添加步骤 " + split.added.joinToString("、", transform = Task::title))
-            if (split.remaining.isNotEmpty()) {
-                add("待确认")
-                add(describeProposal(split.remaining, split.snapshot, preview, operationDate, showTaskTitles = true))
-            }
-        }.joinToString("\n")
-        val result = RemainingAdjustment(
-            split.remaining,
-            AgentCommands.guard(split.snapshot, split.remaining, operationDate),
-            summary,
-        )
-        persistChange(current, split.snapshot)
-        return result
+        if (next != current) persistChange(current, next)
+        return TaskResult.Saved
     }
 
     private suspend fun update(operation: (WorkspaceSnapshot) -> WorkspaceSnapshot): TaskResult = try {
@@ -327,5 +340,3 @@ internal class RoomWorkspace(
         dao.writeRepeatEvents(next.repeatEvents.filter { it != previousEvents[it.due to it.taskId] }.map(RepeatEvent::toRow))
     }
 }
-
-internal data class RemainingAdjustment(val commands: List<JsonObject>, val guard: String, val summary: String)

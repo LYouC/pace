@@ -8,9 +8,9 @@ pace 是本地优先的原生 Android 应用，运行基线为 Android 17（API 
 | --- | --- |
 | 构建与语言 | Kotlin、Gradle Wrapper、Android Gradle Plugin。应用在单个 Gradle 模块 `:app` 中按包分层。 |
 | 界面与状态 | 单 Activity，Jetpack Compose 与 Material 3 构建界面，Navigation Compose 管理页面导航。AndroidX ViewModel、Kotlin 协程和 `StateFlow` 驱动页面状态。 |
-| 任务与会话存储 | Room 管理本机 SQLite 数据库 `pace.db`，通过 KSP 生成代码。工作区、会话、消息、草稿和调整卡共用数据库，关联写入通过事务完成。 |
+| 任务与会话存储 | Room 管理本机 SQLite 数据库 `pace.db`，通过 KSP 生成代码。工作区、会话、消息、草稿、调整卡和确认组共用数据库，关联写入通过事务完成。 |
 | 偏好与凭据 | `SharedPreferences` 分开保存工作台偏好和模型配置。API Key 用 Android Keystore 中的密钥加密后存入应用私有偏好，凭据文件排除在云备份和设备传输之外。 |
-| Agent 与模型 | 应用内 Kotlin 代码协调会话、上下文、工具和授权。OkHttp 连接用户配置的 HTTPS 服务，使用 OpenAI 兼容的 Chat Completions 接口和流式响应。协议 JSON 使用 `kotlinx.serialization.json`，调试构建支持假传输。 |
+| Agent 与模型 | Koog 接管用户配置的 OpenAI 兼容模型接口和流式处理。pace 协调会话、工具、预演和确认。调试构建支持假传输和脱敏请求预览。 |
 
 SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版本见 [Gradle 版本目录](../gradle/libs.versions.toml)。
 
@@ -31,4 +31,4 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 
 **跨天待推进。** 今日投影从每个普通任务截至设备当天的最新安排读取队列状态。跨天仍使用原记录，显式暂移时写入当日暂移记录，覆盖更早的有效安排。界面和 Agent 读取同一个投影。
 
-**Agent 会话与变更。** 用户发起请求后，协调器读取工作区快照和会话上下文，驱动有限的工具循环。模型返回的任务动作先经本地解析、授权校验和快照预演。允许直接执行的命令随本轮结果提交，需要确认的变更存为调整卡。用户接受时重新校验当前状态，相关任务变更和会话回执通过同一 Room 事务提交。
+**Agent 会话与变更。** 用户发送后，协调器读取工作区快照和会话上下文。模型自行查询、提案和回答。提案按顶层任务汇总最终差异，作为待确认组随助手回复保存。用户确认指定版本时，pace 在 Room 事务中重验并应用整组，拒绝只更新卡片状态。

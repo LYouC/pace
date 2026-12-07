@@ -1,11 +1,11 @@
 # Agent
 
-- [AgentCoordinator.kt](AgentCoordinator.kt) 持有请求生命周期，处理发送、取消、重试和会话隔离。
-- [AgentContext.kt](AgentContext.kt) 提供设备时间、今日候选、能量、偏好和任务背景，跨天待推进项带原排入日期和范围。
-- [AgentToolRunner.kt](AgentToolRunner.kt) 执行有限工具循环，预演动作，形成终答和调整卡。
-- [AgentCommands.kt](AgentCommands.kt) 校验授权、日期和工作区状态，将命令应用到快照。[AgentProposalSummary.kt](AgentProposalSummary.kt) 生成调整说明。
-- [OpenAiModelTransport.kt](OpenAiModelTransport.kt) 调用用户配置的 HTTPS 服务。[FakeModelTransport.kt](FakeModelTransport.kt) 提供调试用的固定响应。
+- [AgentCoordinator.kt](AgentCoordinator.kt) 管理发送、取消、重试和会话隔离。
+- [AgentContext.kt](AgentContext.kt) 整理设备时间、能量、偏好和相关任务。
+- [AgentToolRunner.kt](AgentToolRunner.kt) 提供任务、安排、容量和会话查询，并暂存模型提出的调整组。模型按需调用，普通对话可直接结束。
+- [AgentCommands.kt](AgentCommands.kt) 复用工作区领域规则。[AgentChangeProposal.kt](AgentChangeProposal.kt) 预演整组、按顶层任务生成终态差异，并在确认时重验。
+- [KoogModelTransport.kt](KoogModelTransport.kt) 接入 Koog 的 OpenAI 兼容流式客户端。[FakeModelTransport.kt](FakeModelTransport.kt) 用于调试。
 
-普通操作和 Agent 共用业务规则。拆分以顶层任务为目标，新增一级步骤。直接变更、调整卡决定和正式回复按事务提交。调整卡统一保存命令与校验值，接受时重新校验，拆分可独立确认。取消或失败保留原用户请求供重试。上下文预览由本机读取，开发包的实发请求预览脱敏后仅留在内存。
+业务写入由用户确认。每个待确认任务只出一张卡，关联卡片同组提交。修订更新原组与卡片，点击确认绑定版本。取消或失败保留原请求，暂存提案随本轮完成才落库。Agent 使用本会话原话和工作区数据。
 
-协议、资格和授权以 AGENTS.md 所列 Agent 设计及场景用例为准。
+验证入口见 [app/README.md](../../../../../../../README.md)。详细规则见 AGENTS.md 所列 Agent 设计。

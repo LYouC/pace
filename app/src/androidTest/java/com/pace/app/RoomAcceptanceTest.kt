@@ -3,10 +3,6 @@ package com.pace.app
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
-import com.pace.app.agent.Adjustment
-import com.pace.app.agent.AgentCommands
-import com.pace.app.agent.CardDecision
-import com.pace.app.agent.CardStatus
 import com.pace.app.agent.PreparedTurn
 import com.pace.app.agent.RequestState
 import com.pace.app.data.DeleteTasksResult
@@ -19,7 +15,6 @@ import com.pace.app.data.WorkspaceSnapshot
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.RepeatPlan
 import com.pace.app.domain.RepeatRule
-import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
@@ -40,9 +35,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,262 +66,6 @@ class RoomAcceptanceTest {
     fun closeDatabase() = runBlocking {
         scope.coroutineContext.job.cancelAndJoin()
         if (::database.isInitialized) database.close()
-    }
-
-    @Test
-    fun crossingLocalMidnightRejectsOldRoundButKeepsOrdinaryCardDate() = runBlocking {
-        val repeat = create("routine", "复习", rule = RepeatRule(RepeatFrequency.Daily))
-        val report = create("report", "报告")
-        val snapshot = readWorkspace()
-        val repeatCard = adjustment(snapshot, repeat,
-            """{"type":"setOccurrenceDone","mode":"proposal","taskId":"routine","dueDate":"$wednesday","done":true}""")
-        val reportCard = adjustment(snapshot, report,
-            """{"type":"adjustTask","mode":"proposal","taskId":"report","arrangements":[{"target":{"date":"$wednesday","scope":"整理材料"}}]}""")
-        val session = chats.newSession()
-        val request = requireNotNull(chats.beginTurn(session.id, "请先给我建议", false, null))
-        chats.commit(request, PreparedTurn("有两项建议。", listOf(repeatCard, reportCard)))
-        assertEquals(0, readWorkspace().arrangements.size)
-
-        zone = ZoneId.of("Asia/Shanghai")
-        assertEquals(thursday, calendar.today())
-        val cards = chats.cards(session.id).first()
-        chats.decideCard(cards.first().id, accept = true)
-        assertEquals(CardStatus.Failed.name, database.chatDao().card(cards.first().id)?.status)
-        assertEquals(CardStatus.Pending.name, database.chatDao().card(cards.last().id)?.status)
-        assertTrue(readWorkspace().repeatEvents.isEmpty())
-
-        chats.decideCard(cards.last().id, accept = true)
-        chats.decideCard(cards.last().id, accept = true)
-        val arranged = readWorkspace().arrangements.single()
-        assertEquals(wednesday, arranged.date)
-        assertEquals("整理材料", arranged.scope)
-        assertEquals(CardStatus.Accepted.name, database.chatDao().card(cards.last().id)?.status)
-    }
-
-    @Test
-    fun frequencyChangePreservesTodaysProgressAndRequiresReviewAfterMidnight() = runBlocking {
-        val routine = create("routine", "复习", rule = RepeatRule(RepeatFrequency.Daily))
-        assertEquals(TaskResult.Saved, workspace.setProgress(routine.reference, 2, wednesday))
-        val original = readWorkspace()
-        val session = chats.newSession()
-        val request = requireNotNull(chats.beginTurn(session.id, "先给我几个复习频率选项", false, null))
-        val keepWednesday = adjustment(original, routine,
-            """{"type":"updateRecurrence","mode":"proposal","taskId":"routine","rule":{"frequency":"weekly","weekdays":[3,5]}}""")
-        chats.commit(request, PreparedTurn("可以改为周三、周五。", listOf(keepWednesday)))
-        val accepted = chats.cards(session.id).first().single()
-        chats.decideCard(accepted.id, accept = true)
-        assertEquals(CardStatus.Accepted.name, database.chatDao().card(accepted.id)?.status)
-        val current = readWorkspace()
-        assertEquals(original.repeatEvents, current.repeatEvents)
-        val edited = current.tasks.single()
-        val status = RepeatPlan(current.tasks, current.repeatEvents, current.arrangements, wednesday).status(edited)
-        assertEquals(wednesday, status?.due)
-        assertEquals(2, status?.progress)
-
-        val second = requireNotNull(chats.beginTurn(session.id, "再给我一个选项", false, null))
-        val changeAgain = adjustment(current, edited,
-            """{"type":"updateRecurrence","mode":"proposal","taskId":"routine","rule":{"frequency":"weekly","weekdays":[4,5]}}""")
-        chats.commit(second, PreparedTurn("也可以改为周四、周五。", listOf(changeAgain)))
-        val expired = chats.cards(session.id).first().last()
-        zone = ZoneId.of("Asia/Shanghai")
-        assertEquals(thursday, calendar.today())
-        chats.decideCard(expired.id, accept = true)
-        val failed = requireNotNull(database.chatDao().card(expired.id))
-        assertEquals(CardStatus.Failed.name, failed.status)
-        assertEquals(TaskError.DateChanged.name, failed.error)
-        assertEquals(current, readWorkspace())
-    }
-
-    @Test
-    fun conflictingDestinationLeavesOrdinaryTaskAndBothArrangementsIntact() = runBlocking {
-        val invoice = create("invoice", "发票", expectedEnd = wednesday)
-        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, wednesday, TodayAction.Enqueue))
-        val card = adjustment(readWorkspace(), invoice,
-            """{"type":"adjustTask","mode":"proposal","taskId":"invoice","patch":{"expectedDate":"$thursday"},
-                "arrangements":[{"fromDate":"$wednesday","target":{"date":"$thursday","scope":"整理两张发票"}}]}""")
-        val session = chats.newSession()
-        val request = requireNotNull(chats.beginTurn(session.id, "建议调整发票", false, null))
-        chats.commit(request, PreparedTurn("建议调整。", listOf(card)))
-        zone = ZoneId.of("Asia/Shanghai")
-        // Carrying the original entry already makes it pending. Re-enqueue it to create a new dated destination.
-        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, thursday, TodayAction.Defer))
-        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, thursday, TodayAction.Enqueue))
-        val before = readWorkspace()
-
-        val id = chats.cards(session.id).first().single().id
-        chats.decideCard(id, accept = true)
-        val failed = requireNotNull(database.chatDao().card(id))
-        assertEquals(CardStatus.Failed.name, failed.status)
-        assertFalse(failed.error.isNullOrEmpty())
-        assertEquals(before, readWorkspace())
-        assertEquals(wednesday, readWorkspace().tasks.single().expectedEnd)
-    }
-
-    @Test
-    fun agreeingToOneCardLeavesTheOtherIndependentlyRejectable() = runBlocking {
-        val invoice = create("invoice", "整理发票", expectedEnd = wednesday)
-        val report = create("report", "报告")
-        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, wednesday, TodayAction.Enqueue))
-        assertEquals(TaskResult.Saved, workspace.changeToday(report.reference, wednesday, TodayAction.Enqueue))
-        val before = readWorkspace()
-        val reschedule = adjustment(before, invoice,
-            """{"type":"adjustTask","mode":"proposal","taskId":"invoice","patch":{"expectedDate":"$thursday"},
-                "arrangements":[{"fromDate":"$wednesday","target":{"date":"$thursday"}}]}""")
-        val narrow = adjustment(before, report,
-            """{"type":"adjustTask","mode":"proposal","taskId":"report",
-                "arrangements":[{"fromDate":"$wednesday","target":{"date":"$wednesday","scope":"先写提纲"}}]}""")
-        val session = chats.newSession()
-        val proposal = requireNotNull(chats.beginTurn(session.id, "给我两个方案", false, null))
-        chats.commit(proposal, PreparedTurn("有两项建议。", listOf(reschedule, narrow)))
-        assertEquals(before, readWorkspace())
-        val (invoiceCard, reportCard) = chats.cards(session.id).first()
-        val confirmation = requireNotNull(chats.beginTurn(session.id, "只接受发票调整", false, null))
-        chats.commit(confirmation, PreparedTurn("发票调整已应用。", decisions = listOf(CardDecision(invoiceCard, true))))
-
-        val applied = readWorkspace()
-        assertEquals(thursday, applied.tasks.single { it.id == invoice.id }.expectedEnd)
-        val invoiceArrangement = applied.arrangements.single { it.taskId == invoice.id }
-        assertEquals(thursday, invoiceArrangement.date)
-        assertEquals(invoice.title, invoiceArrangement.scope)
-        assertEquals(CardStatus.Accepted.name, database.chatDao().card(invoiceCard.id)?.status)
-        assertEquals(CardStatus.Pending.name, database.chatDao().card(reportCard.id)?.status)
-        chats.decideCard(reportCard.id, accept = false)
-        chats.decideCard(invoiceCard.id, accept = true)
-        assertEquals(CardStatus.Rejected.name, database.chatDao().card(reportCard.id)?.status)
-        assertEquals(applied, readWorkspace())
-    }
-
-    @Test
-    fun rejectingRemainingArrangementKeepsTheAcceptedStepsAcrossMidnight() = runBlocking {
-        val routine = create("routine", "复习", rule = RepeatRule(RepeatFrequency.Daily))
-        val before = readWorkspace()
-        val suggestion = adjustment(before, routine,
-            """{"type":"split","mode":"proposal","taskId":"routine",
-               "steps":[{"title":"整理错题","todayScope":"整理三道错题"}]}""")
-        val session = chats.newSession()
-        val proposal = requireNotNull(chats.beginTurn(session.id, "给我一个拆分方案", false, null))
-        chats.commit(proposal, PreparedTurn("可以先整理错题。", listOf(suggestion)))
-        val card = chats.cards(session.id).first().single()
-        val confirmation = requireNotNull(chats.beginTurn(session.id, "只拆分", false, null))
-        val reply = PreparedTurn("已添加步骤。", decisions = listOf(CardDecision(card, true, stepsOnly = true)))
-        chats.commit(confirmation, reply)
-        chats.commit(confirmation, reply)
-        val split = readWorkspace()
-        assertTrue(split.arrangements.isEmpty())
-        assertEquals("整理错题", split.tasks.single { it.parentId == routine.id }.title)
-        val pending = chats.cards(session.id).first().single()
-        assertEquals(CardStatus.Pending.name, pending.status)
-        assertTrue(pending.scope.contains("新安排 $wednesday · 整理三道错题"))
-
-        zone = ZoneId.of("Asia/Shanghai")
-        assertEquals(thursday, calendar.today())
-        chats.decideCard(pending.id, accept = false)
-        chats.decideCard(pending.id, accept = true)
-        assertEquals(CardStatus.Rejected.name, database.chatDao().card(pending.id)?.status)
-        assertEquals(split, readWorkspace())
-    }
-
-    @Test
-    fun missingSourceRollsBackOtherConversationWritesAndSuppressesSuccessMessage() = runBlocking {
-        val invoice = create("invoice", "整理发票", expectedEnd = wednesday)
-        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, wednesday, TodayAction.Enqueue))
-        val original = readWorkspace()
-        val suggestion = adjustment(original, invoice,
-            """{"type":"adjustTask","mode":"proposal","taskId":"invoice","patch":{"expectedDate":"$thursday"},
-                "arrangements":[{"fromDate":"$wednesday","target":{"date":"$thursday"}}]}""")
-        val session = chats.newSession()
-        val first = requireNotNull(chats.beginTurn(session.id, "建议改期", false, null))
-        chats.commit(first, PreparedTurn("建议改到明天。", listOf(suggestion, suggestion)))
-        val (conversationCard, manualCard) = chats.cards(session.id).first()
-        val remove = listOf(command(
-            """{"type":"adjustTask","mode":"direct","taskId":"invoice","arrangements":[{"fromDate":"$wednesday","target":null}]}""",
-        ))
-        database.withTransaction {
-            workspace.applyCommands(remove, wednesday, AgentCommands.guard(original, remove, wednesday), true, "earlier")
-        }
-        val before = readWorkspace()
-        val confirmation = requireNotNull(chats.beginTurn(session.id, "确认改期，另建周报", false, null))
-        val direct = listOf(command("""{"type":"createTask","mode":"direct","title":"写周报"}"""))
-        val error = runCatching {
-            chats.commit(confirmation, PreparedTurn(
-                "都完成了。",
-                direct = direct,
-                directGuard = AgentCommands.guard(before, direct, wednesday),
-                date = wednesday,
-                memory = "错误的成功摘要",
-                decisions = listOf(CardDecision(conversationCard, true)),
-            ))
-        }.exceptionOrNull()
-        assertEquals(TaskError.ArrangementSourceMissing, (error as? InvalidTask)?.error)
-        assertEquals(before, readWorkspace())
-        assertNull(database.chatDao().message("${confirmation.id}-assistant"))
-        assertEquals("", chats.memory(session.id).summary)
-        assertEquals(CardStatus.Failed.name, database.chatDao().card(conversationCard.id)?.status)
-        assertEquals(TaskError.ArrangementSourceMissing.name, database.chatDao().card(conversationCard.id)?.error)
-        chats.decideCard(manualCard.id, accept = true)
-        assertEquals(TaskError.ArrangementSourceMissing.name, database.chatDao().card(manualCard.id)?.error)
-        assertEquals(before, readWorkspace())
-    }
-
-    @Test
-    fun stalePreviewKeepsRestoredAndAlreadyDecidedCardsIntact() = runBlocking {
-        val invoice = create("invoice", "整理发票", expectedEnd = wednesday)
-        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, wednesday, TodayAction.Enqueue))
-        val original = readWorkspace()
-        val suggestion = adjustment(original, invoice,
-            """{"type":"adjustTask","mode":"proposal","taskId":"invoice","patch":{"expectedDate":"$thursday"},
-                "arrangements":[{"fromDate":"$wednesday","target":{"date":"$thursday"}}]}""")
-        val session = chats.newSession()
-        val first = requireNotNull(chats.beginTurn(session.id, "建议改期", false, null))
-        chats.commit(first, PreparedTurn("建议改到明天。", listOf(suggestion, suggestion)))
-        val (restoredCard, rejectedCard) = chats.cards(session.id).first()
-        val remove = listOf(command(
-            """{"type":"adjustTask","mode":"direct","taskId":"invoice","arrangements":[{"fromDate":"$wednesday","target":null}]}""",
-        ))
-        database.withTransaction {
-            workspace.applyCommands(remove, wednesday, AgentCommands.guard(original, remove, wednesday), true, "remove")
-        }
-        val confirmation = requireNotNull(chats.beginTurn(session.id, "确认改期", false, null))
-        val observed = readWorkspace()
-        val conflict = runCatching {
-            AgentCommands.previewCardAcceptance(observed, CardDecision(restoredCard, true), wednesday)
-        }.exceptionOrNull()
-        assertEquals(TaskError.ArrangementSourceMissing, (conflict as? InvalidTask)?.error)
-
-        chats.decideCard(rejectedCard.id, accept = false)
-        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, wednesday, TodayAction.Enqueue))
-        chats.commit(confirmation, PreparedTurn(
-            "预演时原安排已不存在。",
-            staleCardAcceptances = listOf(CardDecision(restoredCard, true), CardDecision(rejectedCard, true)),
-        ))
-        assertEquals(restoredCard, database.chatDao().card(restoredCard.id))
-        assertEquals(CardStatus.Rejected.name, database.chatDao().card(rejectedCard.id)?.status)
-        assertEquals(original, readWorkspace())
-
-        chats.decideCard(restoredCard.id, accept = true)
-        assertEquals(CardStatus.Accepted.name, database.chatDao().card(restoredCard.id)?.status)
-        assertEquals(thursday, readWorkspace().arrangements.single().date)
-    }
-
-    @Test
-    fun replayAndLateCancellationKeepCommittedTurnAndTask() = runBlocking {
-        val session = chats.newSession()
-        val request = requireNotNull(chats.beginTurn(session.id, "创建任务写周报", false, null))
-        val actions = listOf(command("""{"type":"createTask","mode":"direct","title":"写周报"}"""))
-        val reply = PreparedTurn(
-            text = "已记录写周报",
-            direct = actions,
-            directGuard = AgentCommands.guard(readWorkspace(), actions, wednesday),
-            date = wednesday,
-        )
-
-        chats.commit(request, reply)
-        chats.endTurn(request, RequestState.Cancelled, "迟到的取消")
-        chats.commit(request, reply)
-        assertEquals("写周报", readWorkspace().tasks.single().title)
-        assertEquals(listOf("创建任务写周报", reply.text), chats.recentMessages(session.id).map { it.text })
-        assertEquals(RequestState.Completed.name, database.chatDao().message(request.id)?.state)
-        assertNull(chats.retry(request))
     }
 
     @Test
@@ -384,11 +120,15 @@ class RoomAcceptanceTest {
             TaskEdit(null, "报告", "", null, null, null, listOf("整理提纲"), newTaskId = "report"),
         ))
         fun WorkspaceSnapshot.byTitle(title: String) = tasks.single { it.title == title }
+        suspend fun insertLegacyStep(parentId: String, id: String, title: String) {
+            val parent = database.taskDao().readWorkspace().single { it.task.id == parentId }.task
+            database.taskDao().insertTasks(listOf(parent.copy(
+                id = id, parentId = parentId, title = title, description = "", version = 0,
+            )))
+        }
         val first = readWorkspace()
         val outline = first.byTitle("整理提纲")
-        assertEquals(TaskResult.Saved, workspace.editTask(TaskEdit(
-            outline.reference, outline.title, "", null, null, null, listOf("列讨论问题"),
-        )))
+        insertLegacyStep(outline.id, "discussion", "列讨论问题")
         val before = readWorkspace()
         val root = before.byTitle("报告")
         val leaf = before.byTitle("列讨论问题")
@@ -403,9 +143,7 @@ class RoomAcceptanceTest {
 
         val detailConfirmation = TaskTree(afterEdit.tasks).deletionRequest(root.reference)
         val edited = afterEdit.byTitle("列讨论问题")
-        assertEquals(TaskResult.Saved, workspace.editTask(TaskEdit(
-            edited.reference, edited.title, edited.description, null, null, null, listOf("整理新证据"),
-        )))
+        insertLegacyStep(edited.id, "evidence", "整理新证据")
         val afterAdd = readWorkspace()
         assertEquals(root.reference, afterAdd.byTitle("报告").reference)
         assertEquals(DetailActionResult.Failed(TaskError.Changed), workspace.applyDetailAction(
@@ -575,13 +313,4 @@ class RoomAcceptanceTest {
 
     private suspend fun readWorkspace(): WorkspaceSnapshot = workspace.readSnapshot()
 
-    private fun adjustment(snapshot: WorkspaceSnapshot, task: Task, json: String): Adjustment {
-        val actions = listOf(command(json))
-        return Adjustment(
-            task.id, task.title, wednesday, "建议范围", "验证卡片事务",
-            JsonArray(actions).toString(), AgentCommands.guard(snapshot, actions, wednesday),
-        )
-    }
-
-    private fun command(json: String): JsonObject = Json.parseToJsonElement(json) as JsonObject
 }
