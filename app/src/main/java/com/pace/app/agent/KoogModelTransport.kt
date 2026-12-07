@@ -8,6 +8,9 @@ import ai.koog.prompt.Prompt
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
 import ai.koog.prompt.executor.clients.openai.base.OpenAICompatibleToolDescriptorSchemaGenerator
+import ai.koog.prompt.executor.clients.openai.base.models.OpenAIStreamChoice
+import ai.koog.prompt.executor.clients.openai.base.models.OpenAIStreamDelta
+import ai.koog.prompt.executor.clients.openai.models.OpenAIChatCompletionStreamResponse
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
@@ -28,6 +31,7 @@ import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Dispatcher
@@ -89,14 +93,7 @@ internal class KoogModelTransport(
             }
             .build()
         val httpClient = KoogHttpClient.fromOkHttpClient("pace", privateModelLogger, client)
-        val modelClient = OpenAILLMClient(
-            settings = OpenAIClientSettings(chatCompletionsPath = target.toString()),
-            httpClient = httpClient,
-            toolsConverter = object : OpenAICompatibleToolDescriptorSchemaGenerator() {
-                override fun generate(toolDescriptor: ToolDescriptor): JsonObject =
-                    (toolDescriptor as AgentTool).schema
-            },
-        )
+        val modelClient = PaceOpenAiClient(OpenAIClientSettings(chatCompletionsPath = target.toString()), httpClient)
         val model = LLModel(
             LLMProvider.OpenAI, credentials.settings.model,
             listOf(LLMCapability.Completion, LLMCapability.Tools, LLMCapability.OpenAIEndpoint.Completions),
@@ -148,6 +145,39 @@ internal class KoogModelTransport(
             else -> ModelFailure("模型返回了无法读取的回复")
         }
     }
+}
+
+private class PaceOpenAiClient(settings: OpenAIClientSettings, httpClient: KoogHttpClient) : OpenAILLMClient(
+    settings = settings,
+    httpClient = httpClient,
+    toolsConverter = object : OpenAICompatibleToolDescriptorSchemaGenerator() {
+        override fun generate(toolDescriptor: ToolDescriptor): JsonObject =
+            (toolDescriptor as AgentTool).schema
+    },
+) {
+    override fun processStreamingResponse(response: Flow<OpenAIChatCompletionStreamResponse>) =
+        super.processStreamingResponse(response.map { chunk ->
+            // An empty content placeholder must not flush a tool call that Koog is still assembling.
+            if (chunk.choices.none { it.delta.content == "" }) return@map chunk
+            OpenAIChatCompletionStreamResponse(
+                choices = chunk.choices.map { choice ->
+                    val delta = choice.delta
+                    if (delta.content != "") choice else OpenAIStreamChoice(
+                        delta = OpenAIStreamDelta(refusal = delta.refusal, role = delta.role, toolCalls = delta.toolCalls),
+                        finishReason = choice.finishReason,
+                        index = choice.index,
+                        logprobs = choice.logprobs,
+                    )
+                },
+                created = chunk.created,
+                id = chunk.id,
+                model = chunk.model,
+                serviceTier = chunk.serviceTier,
+                systemFingerprint = chunk.systemFingerprint,
+                objectType = chunk.objectType,
+                usage = chunk.usage,
+            )
+        })
 }
 
 private val privateModelLogger = object : KLogger {

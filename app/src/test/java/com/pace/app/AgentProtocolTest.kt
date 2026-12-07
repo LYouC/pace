@@ -278,7 +278,7 @@ class AgentProtocolTest {
             val prefix = if (index == 0) ""","id":"call_1","type":"function"""" else ""
             val toolName = if (index == 0) """"name":"$name",""" else ""
             frame(
-                """{"tool_calls":[{"index":0$prefix,"function":{$toolName"arguments":${kotlinx.serialization.json.JsonPrimitive(content)}}}]}""",
+                """{"content":"","tool_calls":[{"index":0$prefix,"function":{$toolName"arguments":${kotlinx.serialization.json.JsonPrimitive(content)}}}]}""",
                 if (index == fragments.lastIndex) "tool_calls" else null,
             )
         }
