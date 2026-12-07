@@ -639,7 +639,7 @@ internal class AgentToolRunner(private val transport: OpenAiModelTransport = Ope
         区分今日执行范围、单个步骤和整个任务的完成。用户只完成今日范围或某个步骤时，只勾选明确完成的对应步骤。
         即使已列出的步骤全部完成，也要等用户明确确认完整目标已经完成才勾选父任务。保留还没做的工作。
         用今天的安排判断今天做什么。历史安排用于承接原范围，实际完成日期以记录完成或 completedOn 为准。
-        用户问昨天或此前有哪些待继续的安排时，用 readPastUnfinishedArrangements 查询原日期和范围，需要背景再用 readTask。历史待处理安排仅供承接，今天的安排和候选资格另行核对。
+        用户问昨天或此前有哪些待继续的安排时，用 readPastUnfinishedArrangements 查询原日期和范围，需要背景再用 readTask。待推进中标出原排入日的任务可以继续做，原日期仍用于定位安排记录。
         回答当前日期或钟点、解析相对日期和按当前时间给建议时，以「本轮设备本地时间」为准。用户提及的计划钟点用作日程条件。
         用户只要求报时时，用 conversation 和空 actions。指定了格式时，终答只输出该格式的本地时间。
         可用时间和估时明确时先用 calculateCapacity 核对回执中的可用分钟、总估时和缺口。可用分钟以用户确认的时间为准，时间或估时变化后重新核算。

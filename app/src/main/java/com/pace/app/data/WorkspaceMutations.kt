@@ -234,8 +234,10 @@ internal fun WorkspaceSnapshot.changeToday(
         tasks.map(repeats::displayTask), repeats.displayedArrangements(), date, statuses, lastStoredPosition,
     )
     val entries = effective.change(task, action)
-    val changed = entries.filter { it.date == date }.associateBy(Arrangement::taskId)
-    val retained = arrangements.filterNot { it.date == date && it.taskId in changed }
+    val stored = arrangements.associateBy { it.date to it.taskId }
+    val changed = entries.filter { it.date == date || stored[it.date to it.taskId]?.let { old -> old != it } == true }
+        .associateBy { it.date to it.taskId }
+    val retained = arrangements.filterNot { (it.date to it.taskId) in changed }
     // A repeat hidden by a skip or pause still has a stored queue entry.
     val remaining = if (action == TodayAction.Focus) retained.map { entry ->
         if (entry.date == date && entry.focused) entry.copy(focused = false) else entry

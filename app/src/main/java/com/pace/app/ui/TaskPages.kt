@@ -40,7 +40,6 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -181,8 +180,6 @@ internal fun TodayPage(
     restoreTaskPath: List<String> = emptyList(),
     onFocusRestored: () -> Unit = {},
 ) {
-    var completedExpanded by rememberSaveable(state.date) { mutableStateOf(false) }
-    var historyExpanded by rememberSaveable(state.date) { mutableStateOf(false) }
     var repeatHistoryTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     val managing = management.active
     val plan = state.plan
@@ -199,10 +196,8 @@ internal fun TodayPage(
     val returnFocus = remember { FocusRequester() }
     val returnView = remember { BringIntoViewRequester() }
     val returnModifier = Modifier.focusRequester(returnFocus).bringIntoViewRequester(returnView)
-    val recentVisible = plan.recentGroups.isNotEmpty() || drag.action == TodayAction.Defer
     val pendingStart = 3 + (if (plan.pendingGroups.isEmpty()) 1 else 0) + (if (managing) 1 else 0)
-    val recentStart = pendingStart + plan.pendingGroups.size + (if (recentVisible) 1 else 0)
-    val completedHeader = recentStart + plan.recentGroups.size
+    val recentStart = pendingStart + plan.pendingGroups.size + 1
     val returnTarget = if (state.loaded && restoreTaskPath.isNotEmpty()) {
         val groups = buildList {
             plan.pendingGroups.forEachIndexed { index, group ->
@@ -211,17 +206,10 @@ internal fun TodayPage(
             plan.recentGroups.forEachIndexed { index, group ->
                 add(group to TaskFocusTarget("recent/${group.root.id}", recentStart + index))
             }
-            if (completedExpanded) plan.completedGroups.forEachIndexed { index, group ->
-                add(group to TaskFocusTarget("completed/${group.root.id}", completedHeader + 1 + index))
-            }
         }
         restoreTaskPath.firstNotNullOfOrNull { id ->
             groups.firstOrNull { (group, _) -> group.rows.any { it.id == id } }?.second?.copy(taskId = id)
-        } ?: if (plan.completedGroups.any { group -> group.rows.any { it.id in restoreTaskPath } }) {
-            TaskFocusTarget("completed-heading", completedHeader)
-        } else {
-            TaskFocusTarget("pending-heading", 2)
-        }
+        } ?: TaskFocusTarget("pending-heading", 2)
     } else null
     RestoreListFocus(list, returnTarget, returnFocus, returnView, onFocusRestored)
     LazyColumn(
@@ -318,87 +306,26 @@ internal fun TodayPage(
                 )
             }
         }
-        if (recentVisible) {
-            item {
-                TodayDropRegion(drag, "recent", TodayAction.Defer) {
-                    Box(Modifier.padding(top = 6.dp)) { TodaySectionHeading("近期任务") }
-                }
-            }
-            items(plan.recentGroups, key = { "recent/${it.root.id}" }) { group ->
-                TodayDropRegion(drag, "recent/${group.root.id}", TodayAction.Defer) {
-                    TodayTaskCard(
-                        group, plan, tree, onOpen, onToggle, onTodayAction, onProgress,
-                        state, onRepeatAction,
-                        drag = drag,
-                        dropHighlighted = drag.over("recent/${group.root.id}"),
-                        focusTaskId = returnTarget?.taskId,
-                        returnModifier = returnModifier,
-                        onDelete = { deletion.request(listOf(it.id)) },
-                        onShowHistory = { repeatHistoryTaskId = it.id },
-                    )
-                }
+        item {
+            TodayDropRegion(drag, "recent", TodayAction.Defer) {
+                Box(Modifier.padding(top = 6.dp)) { TodaySectionHeading("近期任务") }
             }
         }
-        item(key = "completed-heading") {
-            TodayDisclosure(
-                "今日已完成",
-                plan.completedGroups.sumOf { it.assigned.size },
-                completedExpanded,
-                modifier = if (returnTarget?.key == "completed-heading") returnModifier else Modifier,
-            ) { completedExpanded = !completedExpanded }
-            if (completedExpanded && plan.completedGroups.isEmpty()) {
-                Text("今天还没有已完成的任务", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        if (state.loaded && !state.loadFailed && state.tasks.isNotEmpty() && plan.recentGroups.isEmpty()) {
+            item { Text("今天没有近期任务", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        if (completedExpanded) {
-            items(plan.completedGroups, key = { "completed/${it.root.id}" }) { group ->
+        items(plan.recentGroups, key = { "recent/${it.root.id}" }) { group ->
+            TodayDropRegion(drag, "recent/${group.root.id}", TodayAction.Defer) {
                 TodayTaskCard(
                     group, plan, tree, onOpen, onToggle, onTodayAction, onProgress,
                     state, onRepeatAction,
+                    drag = drag,
+                    dropHighlighted = drag.over("recent/${group.root.id}"),
                     focusTaskId = returnTarget?.taskId,
                     returnModifier = returnModifier,
                     onDelete = { deletion.request(listOf(it.id)) },
                     onShowHistory = { repeatHistoryTaskId = it.id },
                 )
-            }
-        }
-        if (plan.outstandingPast.isNotEmpty()) {
-            item(key = "past-heading") {
-                TodayDisclosure("历史待处理", plan.outstandingPast.size, historyExpanded, actionLabel = "历史安排") {
-                    historyExpanded = !historyExpanded
-                }
-            }
-            if (historyExpanded) {
-                items(plan.outstandingPast, key = { "past/${it.date}/${it.taskId}" }) { entry ->
-                    val task = tree[entry.taskId] ?: return@items
-                    TaskCardFrame {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
-                                Text(task.title, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    if (entry.scope.isBlank() || entry.scope == task.title) entry.date.toString()
-                                    else "${entry.date} · ${entry.scope}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (plan.arrangement(task)?.deferred == false) {
-                                Text("今日已安排", style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else if (!managing && TodayAction.Enqueue in plan.actions(task)) {
-                                TextButton(
-                                    onClick = { onTodayAction(task, TodayAction.Enqueue) },
-                                    modifier = Modifier.semantics { contentDescription = "将${task.title}加入待推进" },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                ) { Text("加入待推进") }
-                            }
-                        }
-                    }
-                }
             }
         }
         item { Spacer(Modifier.height(72.dp)) }
@@ -428,24 +355,16 @@ private fun TodayTaskCard(
     onDelete: (Task) -> Unit,
     onShowHistory: (Task) -> Unit,
 ) {
-    var stepsExpanded by rememberSaveable(group.root.id) { mutableStateOf(!group.root.done) }
     val focusedGroup = group.root.id == plan.focusedId
     TaskCardFrame(focusedGroup, dropHighlighted) {
-        val restoreChild = focusTaskId != null && focusTaskId != group.root.id && group.rows.any { it.id == focusTaskId }
-        LaunchedEffect(restoreChild) {
-            if (restoreChild) stepsExpanded = true
-        }
-        val rows = when {
-            selected != null -> group.rows.filter { it in group.assigned }
-            stepsExpanded || restoreChild -> group.rows
-            else -> listOf(group.root)
-        }
+        val rows = if (selected == null) group.rows else group.rows.filter { it in group.assigned }
         val rowIds = rows.mapTo(hashSetOf(), Task::id)
         taskCardRows(rows, rowIds, tree).forEach { row ->
             val task = row.task
             val canSelect = task in group.assigned
             val action = plan.actions(task).firstOrNull { it == TodayAction.Enqueue || it == TodayAction.Defer }
-            val dragHandle = if (drag != null && action != null && selected == null) {
+            val canDrag = action == TodayAction.Enqueue || action == TodayAction.Defer && plan.willShowInRecent(task)
+            val dragHandle = if (drag != null && action != null && canDrag && selected == null) {
                 Modifier.todayDragHandle(drag, task, action)
             } else Modifier
             TaskSummary(
@@ -457,11 +376,6 @@ private fun TodayTaskCard(
                 focusedGroup = focusedGroup,
                 modifier = if (task.id == focusTaskId) dragHandle.then(returnModifier) else dragHandle,
             )
-        }
-        if (group.root.done && group.rows.size > 1) {
-            TextButton(onClick = { stepsExpanded = !stepsExpanded }) {
-                Text(if (stepsExpanded) "收起 ${group.root.title}的步骤" else "展开 ${group.root.title}的步骤")
-            }
         }
     }
 }
@@ -708,36 +622,6 @@ private fun TodaySectionHeading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TodayDisclosure(
-    title: String,
-    count: Int,
-    expanded: Boolean,
-    modifier: Modifier = Modifier,
-    actionLabel: String = "",
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { stateDescription = if (expanded) "已展开" else "已折叠" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TodaySectionHeading(title)
-            Text("$count 项", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(
-            if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-            (if (expanded) "收起" else "展开") + actionLabel,
-        )
-    }
-}
-
-@Composable
 internal fun EmptyPanel(title: String, action: String? = null, hint: String? = null, onAction: () -> Unit = {}) {
     val outline = MaterialTheme.colorScheme.outlineVariant
     Column(
@@ -941,10 +825,21 @@ private fun TaskSummary(
                             .padding(horizontal = 5.dp), color = tint, style = MaterialTheme.typography.labelSmall)
                     }
                     plan.arrangement(task)?.let { arrangement ->
+                        val carried = arrangement.date < today
+                        if (carried) {
+                            val tint = carriedArrangementColor
+                            Text(
+                                "${arrangement.date.monthValue}月${arrangement.date.dayOfMonth}日排入",
+                                modifier = Modifier.background(tint.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 5.dp)
+                                    .clearAndSetSemantics { text = AnnotatedString("${arrangement.date.spokenDate()}排入待推进") },
+                                color = tint, style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                         val scope = when {
                             arrangement.deferred && arrangement.scope == task.title -> "已暂移"
-                            arrangement.deferred -> arrangement.scopeLabel()
-                            arrangement.scope == task.title && repeat == null -> "今日"
+                            arrangement.deferred -> arrangement.scopeLabel(today)
+                            arrangement.scope == task.title && repeat == null && !carried -> "今日"
                             arrangement.scope == task.title -> null
                             else -> arrangement.scope
                         } ?: return@let
@@ -966,7 +861,7 @@ private fun TaskSummary(
                         )
                         plan.actions(task).forEach { action ->
                             DropdownMenuItem(
-                                text = { Text(action.label(task.id == plan.focusedId)) },
+                                text = { Text(action.label(task.id == plan.focusedId, plan.willShowInRecent(task))) },
                                 onClick = {
                                     menu = false
                                     onTodayAction(task, action)
@@ -1141,7 +1036,11 @@ internal fun RepeatHistoryDialog(task: Task, history: List<RepeatEvent>, onDismi
     )
 }
 
-internal fun TaskArrangement.scopeLabel(): String = if (deferred) "暂移范围 $scope" else "今日范围  $scope"
+internal fun TaskArrangement.scopeLabel(today: LocalDate): String = when {
+    deferred -> "暂移范围 $scope"
+    date < today -> "${date.spokenDate()}排入 · $scope"
+    else -> "今日范围  $scope"
+}
 
 internal fun LocalDate.spokenDate(): String = format(spokenDateFormat)
 
@@ -1163,9 +1062,9 @@ private fun TaskDates(task: Task, today: LocalDate) {
     )
 }
 
-private fun TodayAction.label(focused: Boolean): String = when (this) {
+private fun TodayAction.label(focused: Boolean, recentAfterDefer: Boolean): String = when (this) {
     TodayAction.Enqueue -> "加入待推进"
-    TodayAction.Defer -> "移到近期任务"
+    TodayAction.Defer -> if (recentAfterDefer) "移到近期任务" else "移出待推进"
     TodayAction.Focus -> if (focused) "取消聚焦" else "聚焦"
     TodayAction.Earlier -> "上移"
     TodayAction.Later -> "下移"

@@ -74,6 +74,9 @@ private val LocalFocusOutline = staticCompositionLocalOf { Color(0xFFA7BA96) }
 internal val focusOutline: Color
     @Composable get() = LocalFocusOutline.current
 
+internal val carriedArrangementColor: Color
+    @Composable get() = LocalImportanceColors.current.high
+
 @Composable
 internal fun Importance.labelColor(): Color {
     val colors = LocalImportanceColors.current

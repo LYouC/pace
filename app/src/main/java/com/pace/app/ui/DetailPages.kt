@@ -579,7 +579,9 @@ internal fun TaskDetailsPage(
                 DetailTextInput("说明", description, { description = it }, Modifier.weight(1f), singleLine = false)
             }
             HorizontalDivider()
-            todayArrangement?.let { Text(it.scopeLabel(), Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall) }
+            todayArrangement?.let {
+                Text(it.scopeLabel(today), Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall)
+            }
             if (task != null && repeat != null) RepeatDates(task, repeat, today)
             if (steps.isNotEmpty() || stepDrafts.any(String::isNotBlank)) {
                 val percent = if (steps.isEmpty() && task?.done != true) 0 else currentPercent

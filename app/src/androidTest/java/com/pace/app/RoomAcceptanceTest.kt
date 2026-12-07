@@ -151,6 +151,8 @@ class RoomAcceptanceTest {
         val request = requireNotNull(chats.beginTurn(session.id, "建议调整发票", false, null))
         chats.commit(request, PreparedTurn("建议调整。", listOf(card)))
         zone = ZoneId.of("Asia/Shanghai")
+        // Carrying the original entry already makes it pending. Re-enqueue it to create a new dated destination.
+        assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, thursday, TodayAction.Defer))
         assertEquals(TaskResult.Saved, workspace.changeToday(invoice.reference, thursday, TodayAction.Enqueue))
         val before = readWorkspace()
 

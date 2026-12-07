@@ -25,18 +25,25 @@ internal class TodayPlan(
     private val lastStoredPosition: Long = -1,
 ) {
     val tree = TaskTree(tasks)
-    private val today = arrangements.filter { it.date == date }.sortedBy(Arrangement::position)
-    private val entries = today.associateBy(Arrangement::taskId)
-    private val active = today.filterNot(Arrangement::deferred).mapNotNull { tree[it.taskId] }
+    private val entries = arrangements.asSequence().filter { it.date <= date }.groupBy(Arrangement::taskId)
+        .mapNotNull { (id, entries) ->
+            val task = tree[id] ?: return@mapNotNull null
+            val latest = entries.maxBy(Arrangement::date)
+            latest.takeIf { it.date == date || (!task.done && !it.deferred && tree.root(task).repeatSchedule == null) }
+        }.associateBy(Arrangement::taskId)
+    private val queue = entries.values.sortedWith(
+        compareBy(Arrangement::position).thenBy(Arrangement::date).thenBy(Arrangement::taskId),
+    )
+    private val active = queue.filterNot(Arrangement::deferred).mapNotNull { tree[it.taskId] }
     private val pending = active.filterNot(Task::done)
     private val dated = tasks.filter { it.isExpectedOn(date) && entries[it.id] == null }
-    private val deferred = today.filter(Arrangement::deferred).mapNotNull { tree[it.taskId] }
-    private val recent = (dated + deferred).filterNot(Task::done)
+    private val deferred = queue.filter(Arrangement::deferred).mapNotNull { tree[it.taskId] }
+    private val recent = (dated + deferred.filter(::willShowInRecent)).filterNot(Task::done)
     private val completed = (active + dated + deferred).filter(Task::done)
-    private val sectionSeeds = (pending + recent + completed).mapTo(hashSetOf(), Task::id)
+    private val sectionSeeds = (pending + recent).mapTo(hashSetOf(), Task::id)
     private val pendingByOrder = groups(pending)
 
-    val focusedId = today.firstOrNull { it.focused && !it.deferred }?.taskId?.let { id ->
+    val focusedId = queue.firstOrNull { it.focused && !it.deferred && tree[it.taskId]?.done == false }?.taskId?.let { id ->
         // An independently focused step can later join an arranged ancestor's group.
         pendingByOrder.firstOrNull { group -> group.assigned.any { it.id == id } }?.root?.id ?: id
     }
@@ -50,6 +57,9 @@ internal class TodayPlan(
     }.sortedWith(compareByDescending(Arrangement::date).thenBy(Arrangement::position))
 
     fun arrangement(task: Task): Arrangement? = entries[task.id]
+
+    fun willShowInRecent(task: Task) =
+        task.isExpectedOn(date) || task.parentId != null || tree.root(task).repeatSchedule != null
 
     fun actions(task: Task): List<TodayAction> {
         if (task.done) return emptyList()
@@ -75,26 +85,27 @@ internal class TodayPlan(
             TodayAction.Enqueue -> enqueue(task)
             TodayAction.Defer -> {
                 val ids = tree.descendants(task).mapTo(hashSetOf(task.id), Task::id)
-                today.map {
+                queue.map {
                     if (!it.deferred && it.taskId in ids && tree[it.taskId]?.done == false) {
-                        it.copy(focused = false, deferredByTaskId = task.id)
+                        it.copy(date = date, focused = false, deferredByTaskId = task.id)
                     } else it
                 }
             }
-            TodayAction.Focus -> today.map { it.copy(focused = it.taskId == task.id && focusedId != task.id) }
+            TodayAction.Focus -> queue.map { it.copy(focused = it.taskId == task.id && focusedId != task.id) }
             TodayAction.Earlier, TodayAction.Later -> move(task, action)
         }
-        return arrangements.filterNot { it.date == date } + next
+        val changed = next.associateBy { it.date to it.taskId }
+        return arrangements.filterNot { (it.date to it.taskId) in changed } + next
     }
 
     private fun enqueue(task: Task): List<Arrangement> {
-        val tail = maxOf(today.lastOrNull()?.position ?: -1, lastStoredPosition) + 1
-        val deferredBy = entries[task.id]?.deferredByTaskId ?: return today + Arrangement(date, task.id, tail, task.title)
+        val tail = maxOf(queue.lastOrNull()?.position ?: -1, lastStoredPosition) + 1
+        val deferredBy = entries[task.id]?.deferredByTaskId ?: return queue + Arrangement(date, task.id, tail, task.title)
         val ids = tree.descendants(task).mapTo(hashSetOf(task.id), Task::id)
-        val restoring = today.filter {
+        val restoring = queue.filter {
             it.deferredByTaskId == deferredBy && it.taskId in ids && tree[it.taskId]?.done == false
         }
-        return today - restoring.toSet() + restoring.mapIndexed { i, entry ->
+        return queue - restoring.toSet() + restoring.mapIndexed { i, entry ->
             entry.copy(position = tail + i, deferredByTaskId = null)
         }
     }
@@ -110,10 +121,15 @@ internal class TodayPlan(
         val peers = peersFor(task, group)
         val delta = if (action == TodayAction.Earlier) -1 else 1
         val neighbor = peers[peers.indexOf(task) + delta]
-        val current = entries.getValue(task.id)
-        val adjacent = entries.getValue(neighbor.id)
+        // Arrangements from different dates can have the same position.
+        val ordered = if (queue.distinctBy(Arrangement::position).size == queue.size) queue else {
+            val start = maxOf(queue.last().position, lastStoredPosition) + 1
+            queue.mapIndexed { i, entry -> entry.copy(position = start + i) }
+        }
+        val current = ordered.first { it.taskId == task.id }
+        val adjacent = ordered.first { it.taskId == neighbor.id }
         // The group is ordered by its root. Steps can occupy slots between other groups.
-        return today.map { entry ->
+        return ordered.map { entry ->
             when (entry.taskId) {
                 task.id -> adjacent.copy(position = entry.position)
                 neighbor.id -> current.copy(position = entry.position)

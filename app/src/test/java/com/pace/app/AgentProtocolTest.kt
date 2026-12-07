@@ -216,7 +216,7 @@ class AgentProtocolTest {
             arrangements = listOf(
                 Arrangement(yesterday, done.id, 0, "列三个可讨论的问题"),
                 Arrangement(yesterday, next.id, 1, "曾计划写提纲", deferredByTaskId = next.id),
-                Arrangement(yesterday, unrelated.id, 2, "其他任务的原安排"),
+                Arrangement(yesterday, unrelated.id, 2, "其他任务的原安排", deferredByTaskId = unrelated.id),
             ),
             ordinaryCompletedOn = mapOf(done.id to yesterday),
         )

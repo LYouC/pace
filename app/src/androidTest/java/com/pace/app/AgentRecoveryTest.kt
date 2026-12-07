@@ -1183,18 +1183,8 @@ class AgentRecoveryTest {
 
         val agent = newCoordinator()
         val session = readySession(agent)
-        withContext(Dispatchers.Main.immediate) { assertTrue(agent.send("", optimize = true)) }
-        idle(agent)
-        assertEquals("今天没有待推进的安排或符合日期的近期任务", agent.error.value)
-        assertEquals(0, server.requestCount)
-        assertTrue(chats.recentMessages(session).isEmpty())
-
         server.enqueue(stream(toolFrame("readPastUnfinishedArrangements", """{"date":"$yesterday"}""") + DONE))
         server.enqueue(stream(toolFrame("readTask", """{"taskId":"figures"}""") + DONE))
-        server.enqueue(prepareActions("""
-            [{"type":"adjustTask","mode":"proposal","taskId":"figures","reason":"接续昨天的工作",
-              "arrangements":[{"target":{"date":"$today","scope":"核对上期的两张图表"}}]}]
-        """.trimIndent()))
         server.enqueue(prepareActions("[]", "conversation"))
         server.enqueue(stream(frame("昨天还剩核对两张图表。可以先核实第一张的来源。", finished = true) + DONE))
         withContext(Dispatchers.Main.immediate) { assertTrue(agent.send("昨天还有什么没做完？我想接着做。")) }
@@ -1207,8 +1197,9 @@ class AgentRecoveryTest {
         ).jsonObject
 
         val prompt = nextRequest().getValue("messages").jsonArray.first().jsonObject.getValue("content").jsonPrimitive.content
-        assertTrue(prompt.contains("历史待处理安排 1 项"))
-        assertFalse(prompt.contains("核对上期的两张图表"))
+        assertTrue(prompt.contains("未完成的旧安排 1 项"))
+        assertTrue(prompt.substringAfter("当天安排").substringBefore("预计日期覆盖今天")
+            .contains("待推进范围 核对上期的两张图表 · 原排入日 $yesterday"))
         val result = nextRequest().receipt()
         val entry = result.getValue("arrangements").jsonArray.single().jsonObject
         assertEquals("figures", entry.getValue("taskId").jsonPrimitive.content)
@@ -1220,9 +1211,6 @@ class AgentRecoveryTest {
         val task = nextRequest().receipt().getValue("task").jsonObject
         assertEquals("figures", task.getValue("id").jsonPrimitive.content)
         assertEquals(JsonPrimitive(false), task["done"])
-        val rejected = nextRequest().receipt()
-        assertEquals(JsonPrimitive(false), rejected["ok"])
-        assertEquals("请先查询今日范围之外的可用任务", rejected.getValue("reason").jsonPrimitive.content)
         assertEquals(JsonPrimitive(true), nextRequest().receipt()["ok"])
         idle(agent)
         assertNull(agent.error.value)

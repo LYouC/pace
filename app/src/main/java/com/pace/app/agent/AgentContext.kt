@@ -84,8 +84,7 @@ internal class AgentContext(
         pending.forEach { appendTask(it) }
         appendLine("预计日期覆盖今天")
         upcoming.forEach { appendTask(it) }
-        val deferred = plan.recentGroups.flatMap(TodayGroup::assigned)
-            .filter { plan.arrangement(it)?.deferred == true }
+        val deferred = displayed.filter { !it.done && plan.arrangement(it)?.deferred == true }
         val skipped = displayed.filter { repeats.status(it)?.directlySkipped == true }
         val completed = plan.completedGroups.flatMap(TodayGroup::assigned)
         val recentResults = snapshot.ordinaryCompletedOn.entries.asSequence()
@@ -131,7 +130,7 @@ internal class AgentContext(
                 appendLine("${it.date} · ${task.title} · ${it.scope}${if (it.deferred) " · 曾暂移" else ""}")
             }
         }
-        if (outstandingPast.isNotEmpty()) appendLine("历史待处理安排 ${outstandingPast.size} 项")
+        if (outstandingPast.isNotEmpty()) appendLine("未完成的旧安排 ${outstandingPast.size} 项")
     }
 
     private fun StringBuilder.appendTask(task: Task) {
@@ -145,7 +144,9 @@ internal class AgentContext(
         }
         val repeat = repeats.status(task)
         val range = when {
-            arrangement != null -> "${if (arrangement.deferred) "暂移范围" else "今日范围"} ${arrangement.scope}"
+            arrangement?.deferred == true -> "暂移范围 ${arrangement.scope}"
+            arrangement != null && arrangement.date < date -> "待推进范围 ${arrangement.scope} · 原排入日 ${arrangement.date}"
+            arrangement != null -> "今日范围 ${arrangement.scope}"
             repeat != null && repeat.due == date && repeat.skipped -> savedToday[task.id]?.let { "跳过范围 ${it.scope}" }
             else -> null
         }

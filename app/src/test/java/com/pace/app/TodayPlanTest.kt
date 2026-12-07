@@ -13,6 +13,7 @@ import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TaskTree
 import com.pace.app.domain.TodayAction
+import com.pace.app.domain.TodayGroup
 import com.pace.app.domain.TodayPlan
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -40,8 +41,8 @@ class TodayPlanTest {
     }
 
     @Test
-    fun historicalOrdinaryArrangementsKeepTheirScopesWhenTheUserSchedulesTheTaskAgain() = runBlocking {
-        val task = Task("carry", "继续整理材料", progress = 2)
+    fun latestUnfinishedOrdinaryArrangementCarriesUntilDeferredOrCompleted() = runBlocking {
+        val task = Task("carry", "继续整理材料", expectedStart = date, progress = 2)
         val done = Task("done", "已完成", progress = 4)
         val deferred = Task("deferred", "已暂移")
         val routine = Task("routine", "每天阅读", repeatSchedule = RepeatSchedule(RepeatRule(RepeatFrequency.Daily), date.minusDays(8)))
@@ -52,30 +53,69 @@ class TodayPlanTest {
         val tasks = listOf(task, done, deferred, routine, readingStep)
         val arrangements = listOf(older, previous, future,
             Arrangement(date.minusDays(1), done.id, 1, "已完成的范围"),
+            Arrangement(date.minusDays(2), deferred.id, 2, "更早的范围"),
             Arrangement(date.minusDays(1), deferred.id, 2, "已暂移的范围", deferredByTaskId = deferred.id),
             Arrangement(date.minusDays(1), routine.id, 3, "昨日阅读"),
             Arrangement(date.minusDays(1), readingStep.id, 4, "昨日选文"),
         )
         val plan = TodayPlan(tasks, arrangements, date)
-        assertEquals(listOf(previous, older), plan.outstandingPast)
-        assertNull(plan.arrangement(task))
+        assertEquals(listOf(task), plan.pendingGroups.single().assigned)
+        assertTrue(plan.recentGroups.isEmpty())
+        assertEquals(previous, plan.arrangement(task))
+        assertTrue(TodayAction.Enqueue !in plan.actions(task))
+        assertTrue(TodayPlan(tasks, arrangements, date.plusDays(1)).pendingGroups
+            .single().assigned.contains(task))
 
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = tasks, arrangements = arrangements), today = { date })
+        assertEquals(TaskResult.Saved, workspace.changeToday(task.reference, date, TodayAction.Defer))
+        val deferredSnapshot = workspace.readSnapshot()
+        val deferredPlan = TodayPlan(deferredSnapshot.tasks, deferredSnapshot.arrangements, date)
+        assertTrue(deferredPlan.pendingGroups.none { task in it.assigned })
+        assertEquals(listOf(task), deferredPlan.recentGroups.single().assigned)
+        assertTrue(TodayPlan(listOf(task), deferredSnapshot.arrangements - future, date.plusDays(1)).pendingGroups.isEmpty())
+
         assertEquals(TaskResult.Saved, workspace.changeToday(task.reference, date, TodayAction.Enqueue))
         val result = workspace.readSnapshot()
-        assertEquals(arrangements, result.arrangements.filter { it.date != date })
+        assertEquals(arrangements.toSet(), result.arrangements.filter { it.date != date }.toSet())
         assertEquals(task, result.tasks.single { it.id == task.id })
         val today = result.arrangements.single { it.date == date && it.taskId == task.id }
-        assertEquals(task.title, today.scope)
+        assertEquals(previous.scope, today.scope)
         val updated = TodayPlan(result.tasks, result.arrangements, date)
-        assertEquals(listOf(previous, older), updated.outstandingPast)
         assertEquals(today, updated.arrangement(task))
         assertTrue(TodayAction.Enqueue !in updated.actions(task))
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(task.reference, true))
+        val completed = workspace.readSnapshot()
+        assertTrue(TodayPlan(completed.tasks, completed.arrangements, date.plusDays(1)).pendingGroups.isEmpty())
+    }
+
+    @Test
+    fun reordersCarriedStepAndCurrentTaskWithoutRewritingTheirDates() = runBlocking {
+        val parent = Task("report", "报告")
+        val step = Task("sources", "核对数据", parentId = parent.id)
+        val current = Task("receipt", "整理发票")
+        val earlier = Arrangement(date.minusDays(2), step.id, 0, "核对三条数据")
+        val workspace = InMemoryWorkspace(
+            WorkspaceSnapshot(
+                tasks = listOf(parent, step, current),
+                arrangements = listOf(earlier, Arrangement(date, current.id, 0, current.title)),
+            ),
+            today = { date },
+        )
+        assertEquals(TaskResult.Saved, workspace.changeToday(step.reference, date, TodayAction.Later))
+        val snapshot = workspace.readSnapshot()
+        val plan = TodayPlan(snapshot.tasks, snapshot.arrangements, date)
+        assertEquals(listOf(current, step), plan.pendingGroups.map(TodayGroup::root))
+        assertEquals(earlier.date, plan.arrangement(step)?.date)
+        assertEquals(earlier.scope, plan.arrangement(step)?.scope)
+        assertTrue(snapshot.arrangements.none { it.taskId == step.id && it.date == date })
+        assertEquals(TaskResult.Saved, workspace.changeToday(step.reference, date, TodayAction.Focus))
+        val focused = workspace.readSnapshot()
+        assertEquals(step.id, TodayPlan(focused.tasks, focused.arrangements, date).focusedId)
     }
 
     @Test
     fun restoreDeferredGroupKeepsScopeAndOrderAndLeavesFutureArrangement() = runBlocking {
-        val task = Task("report", "报告")
+        val task = Task("report", "报告", expectedStart = date)
         val child = Task("sources", "核对数据", parentId = task.id)
         val other = Task("receipt", "整理发票")
         val future = Arrangement(date.plusDays(1), task.id, 5, "提交报告")

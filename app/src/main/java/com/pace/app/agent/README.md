@@ -1,7 +1,7 @@
 # Agent
 
 - [AgentCoordinator.kt](AgentCoordinator.kt) 持有请求生命周期，处理发送、取消、重试和会话隔离。
-- [AgentContext.kt](AgentContext.kt) 提供设备时间、今日候选、能量、偏好和任务背景。
+- [AgentContext.kt](AgentContext.kt) 提供设备时间、今日候选、能量、偏好和任务背景，跨天待推进项带原排入日期和范围。
 - [AgentToolRunner.kt](AgentToolRunner.kt) 执行有限工具循环，预演动作，形成终答和调整卡。
 - [AgentCommands.kt](AgentCommands.kt) 校验授权、日期和工作区状态，将命令应用到快照。[AgentProposalSummary.kt](AgentProposalSummary.kt) 生成调整说明。
 - [OpenAiModelTransport.kt](OpenAiModelTransport.kt) 调用用户配置的 HTTPS 服务。[FakeModelTransport.kt](FakeModelTransport.kt) 提供调试用的固定响应。
