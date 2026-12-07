@@ -1,0 +1,68 @@
+name: 发布 Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: 准备 Android SDK
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" ||
+                ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+          fi
+
+      - name: 构建并验证签名 APK
+        env:
+          PACE_RELEASE_KEYSTORE_BASE64: ${{ secrets.PACE_RELEASE_KEYSTORE_BASE64 }}
+          PACE_RELEASE_STORE_PASSWORD: ${{ secrets.PACE_RELEASE_STORE_PASSWORD }}
+          PACE_RELEASE_KEY_ALIAS: ${{ secrets.PACE_RELEASE_KEY_ALIAS }}
+          PACE_RELEASE_KEY_PASSWORD: ${{ secrets.PACE_RELEASE_KEY_PASSWORD }}
+        run: |
+          for name in PACE_RELEASE_KEYSTORE_BASE64 PACE_RELEASE_STORE_PASSWORD PACE_RELEASE_KEY_ALIAS PACE_RELEASE_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::缺少 GitHub Actions Secret $name"
+              exit 1
+            fi
+          done
+
+          export PACE_RELEASE_KEYSTORE="$(mktemp "$RUNNER_TEMP/pace-release.XXXXXX")"
+          trap 'rm -f -- "$PACE_RELEASE_KEYSTORE"' EXIT
+          printf '%s' "$PACE_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$PACE_RELEASE_KEYSTORE"
+          unset PACE_RELEASE_KEYSTORE_BASE64
+
+          ./gradlew --no-daemon :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          cp "$apk" "$RUNNER_TEMP/pace.apk"
+
+      - name: 发布到 GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/pace.apk" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest

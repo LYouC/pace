@@ -26,3 +26,15 @@ pace 是一款本地优先的 Android 任务管理应用。用「今日」安排
 macOS 或 Linux 使用 `./gradlew :app:assembleDebug`。构建产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 [构建与签名](app/README.md) · [架构设计](docs/ARCHITECTURE.md) · [实施计划](PLAN.md) · [当前进度](PROGRESS.md)
+
+## 发布 APK
+
+在 GitHub [配置发布签名](app/README.md#github-actions-发布)后，从包含发布工作流的提交创建并推送 `v*` 标签。版本号取自 [app/build.gradle.kts](app/build.gradle.kts)，发布新版前更新 `versionName` 并递增 `versionCode`。
+
+```sh
+git push -u origin main
+git tag -a v0.1.0 -m "pace 0.1.0"
+git push origin v0.1.0
+```
+
+在 [Actions](https://github.com/LYouC/pace/actions) 查看构建进度。发布成功后，首页的下载链接会指向最新 Release 中的 `pace.apk`。

@@ -13,6 +13,25 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 在发布环境设置 `PACE_RELEASE_KEYSTORE`、`PACE_RELEASE_STORE_PASSWORD`、`PACE_RELEASE_KEY_ALIAS` 和 `PACE_RELEASE_KEY_PASSWORD`。密钥库路径相对于工程根目录，也可用绝对路径。配置齐备时 `:app:assembleRelease` 和 `:app:bundleRelease` 生成签名 APK 和 AAB。四项全空时生成未签名产物，缺项时报变量名。
 
+### GitHub Actions 发布
+
+在仓库的 **Settings → Secrets and variables → Actions** 中添加以下 Repository secrets。沿用同一把发布签名密钥，让用户可以保留应用数据并原地升级。
+
+| Secret | 值 |
+| --- | --- |
+| `PACE_RELEASE_KEYSTORE_BASE64` | 发布密钥库文件的 Base64 编码 |
+| `PACE_RELEASE_STORE_PASSWORD` | 密钥库密码 |
+| `PACE_RELEASE_KEY_ALIAS` | 发布签名密钥别名 |
+| `PACE_RELEASE_KEY_PASSWORD` | 发布签名密钥密码 |
+
+在 PowerShell 中可把现有密钥库编码到剪贴板，再粘贴到对应的 Secret。
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\path\to\pace-release.jks')) | Set-Clipboard
+```
+
+[发布工作流](../.github/workflows/release-apk.yml)在收到 `v*` 标签时运行。它把密钥库解码到运行器的临时文件，使用现有 Release 签名配置构建并验签，然后上传 `pace.apk`。缺少任一签名 Secret 会终止发布。打标签的命令见[项目首页](../README.md#发布-apk)。
+
 ## 装配
 
 - [PaceApplication.kt](src/main/java/com/pace/app/PaceApplication.kt) 装配 Room、设备日期、工作区、模型设置和 Agent。
