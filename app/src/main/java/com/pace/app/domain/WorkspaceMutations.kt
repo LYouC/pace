@@ -253,3 +253,46 @@ internal fun WorkspaceSnapshot.changeRepeat(
             copy(tasks = plan.setStopped(task, action == RepeatAction.Stop))
     }
 }
+
+internal fun WorkspaceSnapshot.schedule(
+    reference: TaskReference, from: LocalDate?, to: LocalDate?, scope: String?, today: LocalDate,
+): WorkspaceSnapshot {
+    val task = tasks.firstOrNull { it.id == reference.id } ?: throw InvalidTask(TaskError.Missing)
+    if (task.version != reference.version) throw InvalidTask(TaskError.Changed)
+    if (task.parentId != null) throw InvalidTask(TaskError.ArrangementUnavailable)
+
+    val existing = arrangements.firstOrNull { it.taskId == task.id && it.date == to }
+    if (task.repeatSchedule != null) {
+        if (to != today || from != null && from != today) throw InvalidTask(TaskError.ArrangementUnavailable)
+        val plan = RepeatPlan(tasks, repeatEvents, arrangements, today)
+        if (plan.status(task)?.canArrange != true) throw InvalidTask(TaskError.ArrangementUnavailable)
+        if (from != null && existing == null) throw InvalidTask(TaskError.ArrangementSourceMissing)
+
+        val deferred = existing?.deferred == true
+        val active = if (deferred) changeToday(reference, today, today, TodayAction.Enqueue) else this
+        val entry = if (deferred) active.arrangements.first { it.taskId == task.id && it.date == today }
+            else plan.displayedArrangements().first { it.taskId == task.id }
+        val updated = entry.copy(scope = scope?.takeIf(String::isNotBlank) ?: entry.scope)
+        return active.copy(arrangements = active.arrangements.filterNot { it.taskId == task.id && it.date == today } + updated)
+    }
+
+    val previous = from?.let { date ->
+        arrangements.firstOrNull { it.taskId == task.id && it.date == date }
+            ?: throw InvalidTask(TaskError.ArrangementSourceMissing)
+    }
+    if (to == null) {
+        if (previous == null) throw InvalidTask(TaskError.ArrangementUnavailable)
+        return copy(arrangements = arrangements - previous)
+    }
+    if (task.done || existing != null && existing != previous && !(from == null && existing.deferred)) {
+        throw InvalidTask(TaskError.ArrangementUnavailable)
+    }
+
+    val range = scope?.takeIf(String::isNotBlank) ?: previous?.scope ?: existing?.scope ?: task.title
+    if (previous != null && from == to) {
+        return copy(arrangements = arrangements.map { if (it == previous) it.copy(scope = range) else it })
+    }
+    val position = (arrangements.filter { it.date == to }.maxOfOrNull(Arrangement::position) ?: -1) + 1
+    val entry = Arrangement(to, task.id, position, range)
+    return copy(arrangements = arrangements.filterNot { it == previous || it == existing } + entry)
+}

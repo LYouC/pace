@@ -12,7 +12,6 @@ import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskError
-import com.pace.app.domain.TaskTree
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -239,32 +238,24 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
         val tree = workspace.tree
         val task = tree[id] ?: return error("找不到该任务")
         val root = tree.root(task)
-        val displayed = task
         val steps = tree.descendants(task)
-        val subtree = TaskTree(listOf(displayed) + steps)
-        val ancestorCompleted = tree.ancestorsOf(task).any { workspace.status(it)?.progress == 4 }
-        val taskIds = steps.mapTo(hashSetOf(id), Task::id)
-        val saved = workspace.savedArrangements().filter { it.taskId in taskIds }
-        val savedToday = saved.filter { it.date == date }.mapTo(hashSetOf(), Arrangement::taskId)
-        val effectiveToday = workspace.displayedArrangements.filter { it.date == date && it.taskId in taskIds }
-        val effectiveIds = effectiveToday.mapTo(hashSetOf(), Arrangement::taskId)
-        val arrangements = saved + effectiveToday.filter { it.taskId !in savedToday }
+        val saved = workspace.savedArrangements().filter { it.taskId == root.id }
+        val effective = workspace.displayedArrangements.firstOrNull { it.date == date && it.taskId == root.id }
+        val arrangements = if (effective != null && saved.none { it.date == date }) saved + effective else saved
         return buildJsonObject {
-            put("task", taskJson(displayed, subtree.percent(displayed), completedOn = workspace.ordinaryCompletedOn[id]))
+            put("task", taskJson(task, tree.percent(task), completedOn = workspace.ordinaryCompletedOn[id]))
             put("steps", JsonArray(steps.map { step ->
-                val canAct = workspace.status(step)?.let { it.canAct && !ancestorCompleted && !subtree.hasCompletedAncestor(step) }
-                taskJson(step, subtree.percent(step), canAct, workspace.ordinaryCompletedOn[step.id])
+                val canAct = workspace.status(step)?.canAct
+                taskJson(step, tree.percent(step), canAct, workspace.ordinaryCompletedOn[step.id])
             }))
             put("arrangements", JsonArray(arrangements.map { arrangement ->
                 if (arrangement.date != date) return@map arrangementJson(arrangement)
-                val item = requireNotNull(subtree[arrangement.taskId])
-                val status = workspace.status(item)
-                val active = item.id in effectiveIds
+                val status = workspace.status(root)
                 val todayState = when {
                     status?.skipped == true -> "skipped"
-                    !active && status?.stopped == true -> "stopped"
-                    !active -> "unavailable"
-                    item.done -> "completed"
+                    effective == null && status?.stopped == true -> "stopped"
+                    effective == null -> "unavailable"
+                    root.done -> "completed"
                     arrangement.deferred -> "deferred"
                     else -> "pending"
                 }
@@ -291,7 +282,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
             workspace.status(task)?.let {
                 put("dueDate", it.due?.toString())
                 put("nextDue", it.nextDue?.toString())
-                put("canAct", it.canAct && !ancestorCompleted)
+                put("canAct", it.canAct)
                 put("stopped", it.stopped)
                 put("ended", it.ended)
                 put("skipped", it.skipped)
@@ -409,7 +400,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
     private fun systemPrompt(context: AgentContext, conversation: AgentConversationContext) = buildString {
         appendLine("你是 pace 的任务与计划助手。用自然语言和用户聊天，按需查询任务、安排或本会话原话，再自行组织下一步。")
         appendLine("用户可以决定怎么做，也可以委托你设计方案。变更工作区时用 proposeChange 给出完整的待确认方案；明确指令也需确认。按工具回执表达结果。")
-        appendLine("区分预计日期、执行安排、应做轮次和实际完成。相对日期按本轮设备时间解释。不要从步骤完成推断父任务已完成。")
+        appendLine("区分预计日期、执行安排、应做轮次和实际完成。相对日期按本轮设备时间解释。父任务承载执行安排和重复规则，步骤随父任务进入同一轮。可单独勾选或撤销步骤；勾完全部步骤仍须单独确认父任务完成。父任务仍可补做的轮次也可逐项补勾。")
         appendLine("同一顶层任务的改动合成终态。需要一起确认的改动用同一次提案，独立建议可分别提交。修订已有组时先用 getTask 看原方案。")
         appendLine(context.text())
         if (conversation.hasEarlierMessages) appendLine("本会话有更早的原话，可用 readConversation 查询。")
@@ -433,7 +424,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
 
     private val tools = listOf(
         tool("findTasks", "按名称、状态筛选任务和步骤。支持分页；省略查询查看工作区。", """{"query":{"type":"string"},"status":{"type":"string","enum":["open","completed"]},"cursor":{"type":"string"}}"""),
-        tool("getTask", "按任务或步骤 ID 读取详情、安排、重复轮次和本会话已有的待确认方案。", """{"taskId":{"type":"string"}}""", "taskId"),
+        tool("getTask", "按任务或步骤 ID 读取详情、所属父任务的安排、当前轮次和本会话已有的待确认方案。", """{"taskId":{"type":"string"}}""", "taskId"),
         tool("listArrangements", "按本地日历起止日期读取安排。涵盖跨天待推进的原日期和执行范围。", """{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["pending","deferred","completed"]},"offset":{"type":"integer","minimum":0}}""", "from", "to"),
         tool("readConversation", "按消息 ID 向前阅读当前会话。省略 before 从最近窗口之前开始。", """{"before":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":40}}"""),
         tool("calculateCapacity", "计算可用时间、总估时和缺口。父任务估时已包含子步骤时由工具去重。", """{"availableMinutes":{"type":"integer","minimum":0},"tasks":{"type":"array","items":{"type":"object","properties":{"taskId":{"type":"string"},"minutes":{"type":"integer","minimum":0},"includesSteps":{"type":"boolean"}},"required":["taskId","minutes"]}}}""", "availableMinutes", "tasks"),
@@ -443,12 +434,11 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
             提交一个待用户确认的完整方案，所含动作一起执行，可以涉及多个任务。每个顶层任务自动汇成一张卡。
             actions 按顺序预演；修订传 groupId 与 revision，actions 提交该组的完整新方案。
             createTask: title, patch:{description,startDate,expectedDate}, rule, ref；同组后续可以用 ref 作为 taskId。
-            adjustTask: taskId, patch:{title,description,startDate,expectedDate}, arrangements:[{fromDate,target:{date,scope}}]；target:null 取消。
-            split: taskId, steps:[{title,description,ref,todayScope}]。需要替换当前任务今日安排时传 replaceToday:true，且只有一个步骤带 todayScope。
-            updateArrangement: taskId, fromDate, toTaskId, scope；把安排交给原任务下的步骤。
+            adjustTask: taskId, patch:{title,description,startDate,expectedDate}, arrangements:[{fromDate,target:{date,scope}}]。安排只接受顶层任务 ID，scope 可以写本次要推进的步骤；一次性安排传 target:null 取消。
+            split: 顶层 taskId, steps:[{title,description,ref}]。
             setTaskDone: taskId, done。deleteTask: taskId, includeChildren。
             updateRecurrence: taskId, rule:{frequency,weekdays,start,end}，frequency 为 daily/weekly/range，weekdays 为 1–7。
-            stopRecurrence / resumeRecurrence: taskId。setOccurrenceDone: taskId,dueDate,done。skipOccurrence / restoreOccurrence: taskId,dueDate。
+            stopRecurrence / resumeRecurrence: 顶层 taskId。setOccurrenceDone: 任务或步骤 taskId,dueDate,done。skipOccurrence / restoreOccurrence: 顶层 taskId,dueDate。
             组合场景可先创建、再使用临时 ref 新增步骤或排期。工具回执为待确认，用户确认后才写入。
             """.trimIndent(),
             """{"actions":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string"}},"required":["type"],"additionalProperties":true}},"reason":{"type":"string"},"groupId":{"type":"string"},"revision":{"type":"string"}}""",

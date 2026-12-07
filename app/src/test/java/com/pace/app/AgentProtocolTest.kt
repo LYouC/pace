@@ -54,6 +54,49 @@ class AgentProtocolTest {
     """.trimIndent()
 
     @Test
+    fun agentCreatedStepsCanCompleteAndBackfillTheirParentsRound() = runBlocking {
+        val monday = LocalDate.of(2026, 12, 7)
+        var today = monday
+        val storage = InMemoryWorkspace { today }
+        val workspace = storage.operations
+        val actions = AgentCommands.decodeActions("""
+            [
+              {"type":"createTask","title":"打卡","rule":{"frequency":"weekly","weekdays":[1,4]},"ref":"routine"},
+              {"type":"split","taskId":"routine","steps":[{"title":"运动"},{"title":"学习"}]}
+            ]
+        """)
+        val version = com.pace.app.agent.ProposalVersion("routine", "v1")
+        val view = workspace.read(today)
+        val proposal = com.pace.app.agent.AgentChangeProposal.preview(view, actions, version, null, "建立打卡")
+        assertEquals(TaskResult.Saved, workspace.confirm(proposal.guard, proposal.tasks) { draft, currentDate ->
+            AgentCommands.apply(draft, actions, monday, currentDate, version.id)
+        })
+
+        val current = workspace.read(today)
+        val root = current.tasks.single { it.parentId == null }
+        val step = current.tasks.single { it.title == "运动" }
+        assertTrue(current.plan.pendingGroups.single().rows.contains(step))
+        assertEquals(true, current.status(step)?.canAct)
+        assertTrue(current.plan.actions(step).isEmpty())
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, true, monday))
+        assertEquals(49, workspace.read(today).tree.percent(root))
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, false, monday))
+
+        today = monday.plusDays(1)
+        val oldRound = workspace.read(today)
+        assertTrue(oldRound.plan.pendingGroups.isEmpty())
+        assertEquals(monday, oldRound.status(step)?.due)
+        assertEquals(true, oldRound.status(step)?.canAct)
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, true, monday))
+        assertEquals(49, workspace.read(today).tree.percent(root))
+        assertTrue(workspace.read(today).completedRounds(root.id).isEmpty())
+
+        today = monday.plusDays(3)
+        assertEquals(TaskResult.Failed(TaskError.RepeatUnavailable), workspace.setTaskCompleted(step.reference, false, monday))
+        assertEquals(0, workspace.read(today).status(step)?.progress)
+    }
+
+    @Test
     fun stepsCannotHaveTheirOwnSteps() {
         val step = Task("step", "核对资料", parentId = task.id)
         val base = snapshot.copy(tasks = listOf(task, step))
@@ -165,7 +208,7 @@ class AgentProtocolTest {
             val actions = """[
                 {"type":"adjustTask","taskId":"report","patch":{"expectedDate":"${date.plusDays(2)}"}},
                 {"type":"split","taskId":"report","steps":[{"title":"列提纲","ref":"outline"}]},
-                {"type":"adjustTask","taskId":"outline","arrangements":[{"target":{"date":"$date","scope":"整理提纲"}}]}
+                {"type":"adjustTask","taskId":"report","arrangements":[{"target":{"date":"$date","scope":"整理提纲"}}]}
             ]"""
             server.enqueue(toolReply("""{"actions":$actions,"reason":"周末前推进"}"""))
             server.enqueue(finalReply())

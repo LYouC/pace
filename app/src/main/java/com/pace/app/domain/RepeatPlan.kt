@@ -105,26 +105,23 @@ internal class RepeatPlan(
     fun status(task: Task): RepeatStatus? = status(task, eventsByKey)
 
     private fun status(task: Task, roundEvents: Map<Pair<String, LocalDate>, RepeatEvent>): RepeatStatus? {
-        val root = tree.root(task)
-        val schedule = tree[root.id]?.repeatSchedule ?: return null
+        val root = tree[tree.root(task).id] ?: return null
+        val schedule = root.repeatSchedule ?: return null
         val stopped = schedule.stoppedOn != null
         val due = if (schedule.stoppedOn != null) {
             schedule.stoppedOn.takeIf { it == today && roundEvents[root.id to today]?.completedOn != null }
         } else schedule.activeDue(today)
         val ownEvent = due?.let { roundEvents[task.id to it] }
-        val branchEvents = if (due == null) emptySequence() else {
-            (sequenceOf(task) + tree.ancestorsOf(task)).mapNotNull { roundEvents[it.id to due] }
-        }
-        val progress = if (branchEvents.any { it.progress == 4 }) 4 else ownEvent?.progress ?: 0
-        // Traversal ends at the root, so the highest completed or skipped ancestor governs the branch.
-        val skipped = branchEvents.lastOrNull { it.progress == 4 || it.skipped }?.skipped == true
-        val arranged = arrangementByTask[task.id]
+        val rootEvent = due?.let { roundEvents[root.id to it] }
+        val ancestorCompleted = due != null && tree.ancestorsOf(task).any { roundEvents[it.id to due]?.progress == 4 }
+        val progress = if (ancestorCompleted) 4 else ownEvent?.progress ?: 0
+        val skipped = rootEvent?.skipped == true
+        val deferred = due == today && arrangementByTask[root.id]?.deferred == true
         val open = !stopped && !skipped
         val nextDue = if (stopped) null else {
             val after = if (due == today) today.plusDays(1) else today
             schedule.rule.next(maxOf(schedule.since, after))
         }
-        val rootEvent = due?.let { roundEvents[root.id to it] }
         return RepeatStatus(
             rootId = root.id,
             due = due,
@@ -132,10 +129,9 @@ internal class RepeatPlan(
             stopped = stopped,
             ended = !stopped && nextDue == null && (due == null || rootEvent?.progress == 4 || rootEvent?.skipped == true),
             skipped = skipped,
-            directlySkipped = skipped && due == today && ownEvent?.skipped == true,
-            canAct = open && due != null && if (root.id == task.id) arranged?.deferred != true
-                else due == today && arranged?.deferred == false,
-            canArrange = open && due == today && progress != 4,
+            directlySkipped = skipped && due == today && root.id == task.id,
+            canAct = open && due != null && !deferred && !ancestorCompleted,
+            canArrange = root.id == task.id && open && due == today && progress != 4,
             progress = progress,
         )
     }
@@ -148,6 +144,7 @@ internal class RepeatPlan(
     fun displayedArrangements(): List<Arrangement> {
         val active = arrangements.filter { arrangement ->
             val task = tree[arrangement.taskId] ?: return@filter false
+            if (task.parentId != null) return@filter false
             val status = status(task) ?: return@filter true
             arrangement.date == today && status.due == today && !status.skipped && (!status.stopped || status.progress == 4)
         }
@@ -163,11 +160,12 @@ internal class RepeatPlan(
     fun setProgress(reference: TaskReference, expectedDue: LocalDate, progress: Int, completion: Boolean): List<RepeatEvent> {
         val task = checked(reference)
         val status = status(task) ?: throw InvalidTask(TaskError.RepeatUnavailable)
-        if (status.due != expectedDue || !status.canAct) throw InvalidTask(TaskError.RepeatUnavailable)
-        if (progress !in 0..4 || !completion && tree.hasSteps(task)) throw InvalidTask(TaskError.InvalidProgress)
+        if (status.due != expectedDue) throw InvalidTask(TaskError.RepeatUnavailable)
         if (tree.ancestorsOf(task).any { eventsByKey[it.id to expectedDue]?.progress == 4 }) {
             throw InvalidTask(TaskError.ParentCompleted)
         }
+        if (!status.canAct) throw InvalidTask(TaskError.RepeatUnavailable)
+        if (progress !in 0..4 || !completion && tree.hasSteps(task)) throw InvalidTask(TaskError.InvalidProgress)
         val existing = eventsByKey[task.id to expectedDue]
         if ((existing?.progress ?: 0) == progress) return events
         val changed = (existing ?: RepeatEvent(task.id, expectedDue)).copy(
@@ -211,6 +209,7 @@ internal class RepeatPlan(
     ): RepeatEvent? {
         val task = checked(reference)
         if (date != today) throw InvalidTask(TaskError.DateChanged)
+        if (task.parentId != null) throw InvalidTask(TaskError.RepeatUnavailable)
         val state = status(task, roundEvents) ?: throw InvalidTask(TaskError.RepeatUnavailable)
         if (state.due != today || state.stopped || state.progress == 4) throw InvalidTask(TaskError.RepeatUnavailable)
         val existing = roundEvents[task.id to today]

@@ -183,7 +183,7 @@ internal fun TodayPage(
     val plan = state.plan
     val tree = plan.tree
     val drag = remember(state.date) { TodayDrag() }
-    val manageable = remember(plan) { plan.pendingGroups.flatMap(TodayGroup::assigned).mapTo(hashSetOf(), Task::id) }
+    val manageable = remember(plan) { plan.pendingGroups.map(TodayGroup::root).mapTo(hashSetOf(), Task::id) }
     val selectedIds = management.selected.filter { it in manageable }
     LaunchedEffect(manageable, state.loaded, state.loadFailed) {
         if (state.loaded && !state.loadFailed) management.selected = management.selected.filter { it in manageable }
@@ -354,14 +354,13 @@ private fun TodayTaskCard(
     onShowHistory: (Task) -> Unit,
 ) {
     val focusedGroup = group.root.id == plan.focusedId
-    val rows = if (selected == null) group.rows else group.rows.filter { it in group.assigned }
+    val rows = if (selected == null) group.rows else listOf(group.root)
     val rowIds = rows.mapTo(hashSetOf(), Task::id)
     val cardRows = taskCardRows(rows, rowIds, tree)
     Column {
         cardRows.forEachIndexed { index, row ->
             key(row.task.id) {
                 val task = row.task
-                val canSelect = task in group.assigned
                 val action = plan.actions(task).firstOrNull { it == TodayAction.Enqueue || it == TodayAction.Defer }
                 val canDrag = action == TodayAction.Enqueue || action == TodayAction.Defer && plan.willShowInRecent(task)
                 val dragHandle = if (drag != null && action != null && canDrag && selected == null) {
@@ -372,7 +371,7 @@ private fun TodayTaskCard(
                     state.repeating[task.id], onRepeatAction, onShowHistory,
                     first = index == 0, last = index == cardRows.lastIndex, highlighted = dropHighlighted,
                     onDelete = if (selected == null) { { onDelete(task) } } else null,
-                    selection = selected?.let { if (canSelect) task.id in it else null },
+                    selection = selected?.contains(task.id),
                     onSelect = { onSelect(task, it) },
                     focusedGroup = focusedGroup,
                     modifier = if (task.id == focusTaskId) dragHandle.then(returnModifier) else dragHandle,
@@ -731,9 +730,7 @@ private fun TaskCardItem(
             it.stopped || it.skipped -> null
             it.due == null && it.nextDue != null -> "未到应做日"
             it.ended -> "重复已结束"
-            plan.arrangement(task)?.deferred == true -> "已移到近期任务"
-            task.parentId != null && it.due != today -> "往期仅可补勾顶层任务"
-            task.parentId != null -> "加入待推进后可勾选"
+            plan.arrangement(tree.root(task))?.deferred == true -> "已移到近期任务"
             else -> null
         }
     }
@@ -797,7 +794,7 @@ private fun TaskCardItem(
                         fontWeight = if (focusedGroup && depth == 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (repeat != null) {
+                    if (repeat != null && task.parentId == null) {
                         Row(
                             Modifier.background(colors.onPrimaryContainer.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
                                 .padding(horizontal = 4.dp),
@@ -814,7 +811,7 @@ private fun TaskCardItem(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TaskDates(task, today)
-                    if (repeat != null) RepeatDates(task, repeat, today, task.repeatSchedule?.rule?.displayLabel())
+                    if (repeat != null && task.parentId == null) RepeatDates(task, repeat, today, task.repeatSchedule?.rule?.displayLabel())
                     task.importance?.let {
                         val tint = it.labelColor()
                         Text(it.label(), modifier = Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
@@ -864,7 +861,7 @@ private fun TaskCardItem(
                                 },
                             )
                         }
-                        if (repeat != null) {
+                        if (repeat != null && task.parentId == null) {
                             if (!task.done && repeat.due == today && repeat.canAct) {
                                 DropdownMenuItem(
                                     text = { Text("跳过今天") },
@@ -876,19 +873,17 @@ private fun TaskCardItem(
                                     onClick = { menu = false; onRepeatAction(task, RepeatAction.UndoSkip) },
                                 )
                             }
-                            if (repeat.rootId == task.id) {
-                                DropdownMenuItem(
-                                    text = { Text("查看完成记录") },
-                                    onClick = { menu = false; onShowHistory(task) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (repeat.stopped) "恢复重复" else "停止重复") },
-                                    onClick = {
-                                        menu = false
-                                        if (repeat.stopped) onRepeatAction(task, RepeatAction.Resume) else confirmStop = true
-                                    },
-                                )
-                            }
+                            DropdownMenuItem(
+                                text = { Text("查看完成记录") },
+                                onClick = { menu = false; onShowHistory(task) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (repeat.stopped) "恢复重复" else "停止重复") },
+                                onClick = {
+                                    menu = false
+                                    if (repeat.stopped) onRepeatAction(task, RepeatAction.Resume) else confirmStop = true
+                                },
+                            )
                         }
                         DropdownMenuItem(
                             text = { Text("删除$kind", color = MaterialTheme.colorScheme.error) },

@@ -1,5 +1,7 @@
 package com.pace.app
 
+import android.database.sqlite.SQLiteDatabase
+import com.pace.app.data.ParentArrangementsMigration
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
@@ -271,6 +273,54 @@ class RoomAcceptanceTest {
     }
 
     @Test
+    fun upgradeMovesUnfinishedStepScopeToParentAndPreservesRoundProgress() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "parent-arrangements-${UUID.randomUUID()}.db"
+        val date = wednesday
+        try {
+            val fresh = Room.databaseBuilder(context, PaceDatabase::class.java, name).build()
+            try {
+                fresh.openHelper.writableDatabase.execSQL(
+                    """INSERT INTO tasks (id, parentId, title, description, progress, version, showProgress)
+                        VALUES ('report', NULL, '报告', '', 0, 0, 0),
+                               ('outline', 'report', '提纲', '', 2, 0, 0),
+                               ('sources', 'report', '材料', '', 0, 0, 0)""",
+                )
+            } finally {
+                fresh.close()
+            }
+            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { legacy ->
+                legacy.restoreLegacyArrangementColumn()
+                legacy.execSQL(
+                    "INSERT INTO arrangements VALUES (?, 'outline', 1, '列结构', 1, NULL), (?, 'sources', 2, '找资料', 0, NULL)",
+                    arrayOf(date.toString(), date.toString()),
+                )
+                legacy.execSQL("INSERT INTO repeat_events VALUES ('outline', ?, 2, NULL, 1)", arrayOf(date.toString()))
+                legacy.version = 2
+            }
+            val upgraded = Room.databaseBuilder(context, PaceDatabase::class.java, name)
+                .addMigrations(ParentArrangementsMigration).build()
+            try {
+                val data = upgraded.taskDao().readWorkspace()
+                val report = data.first { it.task.id == "report" }
+                val outline = data.first { it.task.id == "outline" }
+                val entry = report.arrangements.single()
+                assertEquals(date.toString(), entry.date)
+                assertEquals("列结构 · 找资料", entry.scope)
+                assertTrue(entry.focused)
+                assertTrue(data.filter { it.task.id != "report" }.all { it.arrangements.isEmpty() })
+                assertEquals(2, outline.task.progress)
+                assertEquals(2, outline.events.single().progress)
+                assertFalse(outline.events.single().skipped)
+            } finally {
+                upgraded.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun conversationOrderAndRetryFollowWritesWhenTheWallClockMovesBack() = runBlocking {
         var now = Instant.parse("2026-12-09T15:00:00Z")
         val store = RoomChatStore(database) { now }
@@ -317,4 +367,10 @@ class RoomAcceptanceTest {
 
     private suspend fun readWorkspace(): WorkspaceSnapshot = storage.readSnapshot()
 
+}
+
+internal fun SQLiteDatabase.restoreLegacyArrangementColumn() {
+    execSQL("ALTER TABLE arrangements ADD COLUMN deferredByTaskId TEXT")
+    execSQL("UPDATE arrangements SET deferredByTaskId = taskId WHERE deferred = 1")
+    execSQL("ALTER TABLE arrangements DROP COLUMN deferred")
 }

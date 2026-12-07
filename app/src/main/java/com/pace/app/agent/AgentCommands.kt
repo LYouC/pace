@@ -17,9 +17,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
 
 internal fun JsonObject.string(key: String): String? = when (val value = this[key]) {
     null, JsonNull -> null
@@ -95,8 +93,6 @@ internal object AgentCommands {
                 continue
             }
             val target = action.required("taskId").let { created[it] ?: it }
-            val destination = action.string("toTaskId")?.let { created[it] ?: it }
-            val resolved = if (destination == null) action else JsonObject(action + ("toTaskId" to JsonPrimitive(destination)))
             val task = current.task(target) ?: throw InvalidTask(TaskError.Missing)
             val root = current.root(task)
             val repeated = root.repeatSchedule != null
@@ -104,7 +100,7 @@ internal object AgentCommands {
                 "adjustTask" -> adjust(current, task, action, currentDate, repeated)
                 "split" -> {
                     val stepSeed = "$seed/split/$index"
-                    val next = split(current, task, action, date, currentDate, repeated, stepSeed)
+                    val next = split(current, task, action, currentDate, stepSeed)
                     action.array("steps").forEachIndexed { stepIndex, step ->
                         val ref = step.string("ref") ?: return@forEachIndexed
                         if (ref.isBlank() || ref in created || next.task(ref) != null) {
@@ -114,7 +110,6 @@ internal object AgentCommands {
                     }
                     next
                 }
-                "updateArrangement" -> transfer(current, task, resolved)
                 "setTaskDone" -> {
                     action.allowed("type", "taskId", "done")
                     if (repeated) throw InvalidTask(TaskError.RepeatUnavailable)
@@ -191,11 +186,7 @@ internal object AgentCommands {
             }
             val to = entry?.let { it.day("date") ?: throw ModelFailure("请提供目标安排日期") }
             val scope = entry?.string("scope")
-            if (from == null && to == today && repeated) {
-                current.enqueue(requireNotNull(current.task(task.id)).reference, today, scope)
-            } else {
-                current.place(task.id, from, task.id, to, scope)
-            }
+            current.schedule(requireNotNull(current.task(task.id)).reference, from, to, scope, today)
         }
     }
 
@@ -206,49 +197,21 @@ internal object AgentCommands {
     }
 
     private fun split(
-        snapshot: WorkspaceDraft, task: Task, action: JsonObject,
-        date: LocalDate, today: LocalDate, repeated: Boolean, seed: String,
+        snapshot: WorkspaceDraft, task: Task, action: JsonObject, today: LocalDate, seed: String,
     ): WorkspaceDraft {
-        action.allowed("type", "taskId", "steps", "replaceToday")
+        action.allowed("type", "taskId", "steps")
         val steps = action.array("steps")
         if (steps.isEmpty()) throw ModelFailure("至少提供一个步骤")
-        val replacesToday = "replaceToday" in action && action.bool("replaceToday")
-        if (replacesToday && (repeated || steps.count { !it.string("todayScope").isNullOrBlank() } != 1)) {
-            throw ModelFailure("替换今日安排需指定一个有今日范围的一次性步骤")
-        }
         val names = steps.map {
-            it.allowed("title", "description", "todayScope", "ref")
+            it.allowed("title", "description", "ref")
             it.required("title")
         }
         val ids = names.indices.map { stableId("$seed/$it") }
         val descriptions = ids.zip(steps).associate { (id, step) -> id to step.string("description").orEmpty() }
-        val changed = snapshot.edit(task.edit(steps = names).copy(stepIds = ids), today, descriptions)
-        val added = ids.map { requireNotNull(changed.task(it)) }
-        return added.zip(steps).fold(changed) { current, (child, spec) ->
-            val scope = spec.string("todayScope")
-            when {
-                scope.isNullOrBlank() -> current
-                replacesToday -> current.place(task.id, date, child.id, date, scope)
-                !repeated -> current.place(child.id, null, child.id, date, scope)
-                else -> {
-                    if (date != today) throw InvalidTask(TaskError.DateChanged)
-                    current.enqueue(child.reference, today, scope)
-                }
-            }
-        }
+        return snapshot.edit(task.edit(steps = names).copy(stepIds = ids), today, descriptions)
     }
 
     private fun stableId(seed: String): String = UUID.nameUUIDFromBytes(seed.encodeToByteArray()).toString()
-
-    private fun transfer(snapshot: WorkspaceDraft, task: Task, action: JsonObject): WorkspaceDraft {
-        action.allowed("type", "taskId", "fromDate", "toTaskId", "scope")
-        val date = action.day("fromDate") ?: throw ModelFailure("请提供原安排日期")
-        val child = action.required("toTaskId")
-        if (snapshot.descendants(task).none { it.id == child }) {
-            throw ModelFailure("承接任务须属于原任务的步骤")
-        }
-        return snapshot.place(task.id, date, child, date, action.string("scope"))
-    }
 
     private fun Task.edit(
         title: String = this.title, description: String = this.description, start: LocalDate? = expectedStart,

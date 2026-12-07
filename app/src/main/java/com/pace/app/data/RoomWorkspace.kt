@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.serialization.json.JsonObject
 
 @Entity(
     tableName = "tasks",
@@ -123,12 +122,12 @@ internal data class ArrangementRow(
     val position: Long,
     val scope: String,
     val focused: Boolean,
-    val deferredByTaskId: String?,
+    val deferred: Boolean,
 ) {
-    fun toArrangement() = Arrangement(LocalDate.parse(date), taskId, position, scope, focused, deferredByTaskId)
+    fun toArrangement() = Arrangement(LocalDate.parse(date), taskId, position, scope, focused, deferred)
 }
 
-private fun Arrangement.toRow() = ArrangementRow(date.toString(), taskId, position, scope, focused, deferredByTaskId)
+private fun Arrangement.toRow() = ArrangementRow(date.toString(), taskId, position, scope, focused, deferred)
 
 @Entity(
     tableName = "repeat_events",
@@ -194,7 +193,7 @@ internal interface TaskDao {
         TaskRow::class, ArrangementRow::class, RepeatEventRow::class,
         SessionRow::class, MessageRow::class, CardRow::class, AdjustmentGroupRow::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 internal abstract class PaceDatabase : RoomDatabase() {
@@ -242,6 +241,62 @@ internal val AdjustmentGroupsMigration = object : Migration(1, 2) {
             )""",
         )
         db.execSQL("CREATE INDEX index_adjustment_groups_messageId ON adjustment_groups(messageId)")
+    }
+}
+
+internal val ParentArrangementsMigration = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE arrangements_v3 (
+                date TEXT NOT NULL,
+                taskId TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                scope TEXT NOT NULL,
+                focused INTEGER NOT NULL,
+                deferred INTEGER NOT NULL,
+                PRIMARY KEY(date, taskId),
+                FOREIGN KEY(taskId) REFERENCES tasks(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )""",
+        )
+        db.execSQL(
+            """INSERT INTO arrangements_v3
+                SELECT a.date, a.taskId, a.position, a.scope, a.focused, a.deferredByTaskId IS NOT NULL
+                FROM arrangements a JOIN tasks t ON t.id = a.taskId
+                WHERE t.parentId IS NULL""",
+        )
+        // Preserve unfinished one-time scopes when the root has no arrangement on that day.
+        db.execSQL(
+            """WITH RECURSIVE task_roots(taskId, rootId) AS (
+                SELECT id, id FROM tasks WHERE parentId IS NULL
+                UNION ALL
+                SELECT t.id, r.rootId FROM tasks t JOIN task_roots r ON r.taskId = t.parentId
+            )
+            INSERT INTO arrangements_v3
+            SELECT date, rootId, MIN(position), GROUP_CONCAT(scope, ' · '), MAX(focused), 0
+            FROM (
+                SELECT a.date, r.rootId, a.position, a.scope, a.focused
+                FROM arrangements a
+                JOIN task_roots r ON r.taskId = a.taskId
+                JOIN tasks item ON item.id = a.taskId
+                JOIN tasks root ON root.id = r.rootId
+                WHERE r.taskId <> r.rootId AND a.deferredByTaskId IS NULL
+                  AND root.repeat_frequency IS NULL AND root.progress < 4 AND item.progress < 4
+                  AND NOT EXISTS (
+                      SELECT 1 FROM arrangements_v3 existing WHERE existing.date = a.date AND existing.taskId = r.rootId
+                  )
+                ORDER BY a.position, a.taskId
+            )
+            GROUP BY date, rootId""",
+        )
+        db.execSQL("DROP TABLE arrangements")
+        db.execSQL("ALTER TABLE arrangements_v3 RENAME TO arrangements")
+        db.execSQL("CREATE INDEX index_arrangements_taskId ON arrangements(taskId)")
+        db.execSQL(
+            """UPDATE repeat_events SET skipped = 0
+                WHERE skipped = 1 AND taskId IN (SELECT id FROM tasks WHERE parentId IS NOT NULL)""",
+        )
+        db.execSQL("DELETE FROM adjustment_groups WHERE id IN (SELECT groupId FROM adjustment_cards WHERE status = 'Pending')")
+        db.execSQL("UPDATE adjustment_cards SET status = 'Failed', error = 'Changed' WHERE status = 'Pending'")
     }
 }
 

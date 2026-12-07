@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.agent.ProposalVersion
 import com.pace.app.data.CardRow
 import com.pace.app.data.AdjustmentGroupsMigration
+import com.pace.app.data.ParentArrangementsMigration
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.confirmAgentProposal
 import com.pace.app.agent.CardStatus
@@ -21,6 +22,7 @@ import com.pace.app.data.PaceDatabase
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
 import com.pace.app.domain.Workspace
+import com.pace.app.domain.TodayAction
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskReference
@@ -417,8 +419,8 @@ class AgentRecoveryTest {
         val day = calendar.today()
         createTask("report", "报告")
         val actions = """[
-            {"type":"adjustTask","taskId":"report","patch":{"expectedDate":"${day.plusDays(2)}"}},
-            {"type":"split","taskId":"report","steps":[{"title":"写提纲","todayScope":"先列结构"}]}
+            {"type":"adjustTask","taskId":"report","patch":{"expectedDate":"${day.plusDays(2)}"},"arrangements":[{"target":{"date":"$day","scope":"先列结构"}}]},
+            {"type":"split","taskId":"report","steps":[{"title":"写提纲"}]}
         ]"""
         sendProposal(agent, "把报告改期，再安排提纲", actions)
         val first = chats.cards(session).first().single()
@@ -439,8 +441,38 @@ class AgentRecoveryTest {
         assertEquals(day.plusDays(3), saved.tasks.single { it.id == "report" }.expectedEnd)
         val outline = saved.tasks.single { it.parentId == "report" }
         assertEquals("写提纲", outline.title)
-        assertEquals(outline.id, saved.arrangements.single().taskId)
+        assertEquals("report", saved.arrangements.single().taskId)
+        assertEquals("先列结构", saved.arrangements.single().scope)
         assertEquals(CardStatus.Accepted.name, chats.cards(session).first().single().status)
+    }
+
+    @Test
+    fun agentCreatesRepeatWithStepsAndConfirmationLeavesOnlyParentInTodaysQueue() = runBlocking {
+        val agent = newCoordinator()
+        val session = readySession(agent)
+        val day = calendar.today()
+        val actions = """[
+            {"type":"createTask","title":"打卡","rule":{"frequency":"daily"},"ref":"routine"},
+            {"type":"split","taskId":"routine","steps":[{"title":"运动"},{"title":"学习"}]},
+            {"type":"adjustTask","taskId":"routine","arrangements":[{"target":{"date":"$day","scope":"先运动"}}]}
+        ]"""
+        sendProposal(agent, "每天打卡，今天先运动", actions)
+        val card = chats.cards(session).first().single()
+        assertTrue(storage.readSnapshot().tasks.isEmpty())
+        chats.decideGroup(card.version(), true, workspace::confirmAgentProposal)
+        assertEquals(CardStatus.Accepted.name, chats.cards(session).first().single().status)
+
+        val view = workspace.read(day)
+        val task = view.tasks.single { it.parentId == null }
+        val step = view.tasks.single { it.title == "运动" }
+        assertEquals(task.id, storage.readSnapshot().arrangements.single().taskId)
+        assertEquals("先运动", view.plan.arrangement(task)?.scope)
+        assertEquals(task, view.plan.pendingGroups.single().root)
+        assertEquals(true, view.status(step)?.canAct)
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, true, day))
+        assertEquals(49, workspace.read(day).tree.percent(task))
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, false, day))
+        assertEquals(0, workspace.read(day).tree.percent(task))
     }
 
     @Test
@@ -513,9 +545,12 @@ class AgentRecoveryTest {
         val session = chats.newSession()
         createTask("report", "本机任务")
         val request = requireNotNull(chats.beginTurn(session.id, "升级前消息", false, null))
+        val report = storage.readSnapshot().tasks.single()
+        assertEquals(TaskResult.Saved, workspace.changeToday(report.reference, calendar.today(), TodayAction.Enqueue))
         workspaceScope.coroutineContext[Job]?.cancelAndJoin()
         database.close()
         SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.restoreLegacyArrangementColumn()
             db.execSQL("DROP TABLE adjustment_groups")
             for (field in listOf("groupId", "groupRevision")) db.execSQL("ALTER TABLE adjustment_cards DROP COLUMN $field")
             for (field in listOf("commands", "guard")) db.execSQL("ALTER TABLE adjustment_cards ADD COLUMN $field TEXT NOT NULL DEFAULT ''")
@@ -532,6 +567,7 @@ class AgentRecoveryTest {
         }
         openDatabase()
         assertEquals("本机任务", storage.readSnapshot().tasks.single().title)
+        assertEquals("report", storage.readSnapshot().arrangements.single().taskId)
         assertEquals("升级前消息", chats.recentMessages(session.id).single().text)
         val previous = chats.cards(session.id).first().single()
         assertEquals("旧方案", previous.scope)
@@ -557,7 +593,7 @@ class AgentRecoveryTest {
 
     private fun openDatabase() {
         workspaceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        database = Room.databaseBuilder(context, PaceDatabase::class.java, databaseName).addMigrations(AdjustmentGroupsMigration).build()
+        database = Room.databaseBuilder(context, PaceDatabase::class.java, databaseName).addMigrations(AdjustmentGroupsMigration, ParentArrangementsMigration).build()
         storage = RoomWorkspace(database, workspaceScope)
         workspace = Workspace(storage, calendar::today)
         chats = RoomChatStore(database)

@@ -11,6 +11,7 @@ import androidx.room.Room
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.FakeModelTransport
 import com.pace.app.data.AdjustmentGroupsMigration
+import com.pace.app.data.ParentArrangementsMigration
 import com.pace.app.data.PaceDatabase
 import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.RoomChatStore
@@ -34,7 +35,7 @@ class PaceApplication : Application() {
     internal val deviceTimeChanges = timeChange.asStateFlow()
     private val database by lazy {
         Room.databaseBuilder(this, PaceDatabase::class.java, "pace.db")
-            .addMigrations(AdjustmentGroupsMigration).build()
+            .addMigrations(AdjustmentGroupsMigration, ParentArrangementsMigration).build()
     }
     internal val calendar by lazy { WorkspaceCalendar(Clock.systemUTC()) { announcedZone ?: ZoneId.systemDefault() } }
     internal val workspace by lazy {

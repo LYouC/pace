@@ -31,8 +31,8 @@ internal class AgentContext(
     private val plan = workspace.plan
     private val savedToday = workspace.savedArrangements().filter { it.date == date }.associateBy { it.taskId }
     private val focused = focusedId?.let { tree[it] }
-    private val pending = plan.pendingGroups.flatMap(TodayGroup::assigned)
-    private val upcoming = plan.recentGroups.flatMap(TodayGroup::assigned).filter {
+    private val pending = plan.pendingGroups.map(TodayGroup::root)
+    private val upcoming = plan.recentGroups.map(TodayGroup::root).filter {
         it.isExpectedOn(date) && plan.arrangement(it)?.deferred != false
     }
 
@@ -43,13 +43,11 @@ internal class AgentContext(
 
     fun demoProposal(): Pair<List<kotlinx.serialization.json.JsonObject>, String>? {
         val task = upcoming.firstOrNull() ?: return null
-        val step = tree.descendants(task).firstOrNull {
-            !it.done && plan.arrangement(it)?.deferred != false
-        }
+        val step = tree.descendants(task).firstOrNull { !it.done }
         val target = step ?: task
         val action = buildJsonObject {
             put("type", "adjustTask")
-            put("taskId", target.id)
+            put("taskId", task.id)
             put("arrangements", JsonArray(listOf(buildJsonObject {
                 put("target", buildJsonObject {
                     put("date", date.toString())
@@ -90,7 +88,7 @@ internal class AgentContext(
         upcoming.forEach { appendTask(it) }
         val deferred = displayed.filter { !it.done && plan.arrangement(it)?.deferred == true }
         val skipped = displayed.filter { workspace.status(it)?.directlySkipped == true }
-        val completed = plan.completedGroups.flatMap(TodayGroup::assigned)
+        val completed = plan.completedGroups.map(TodayGroup::root)
         val recentResults = workspace.ordinaryCompletedOn.entries.asSequence()
             .filter { it.value <= date }
             .sortedByDescending { it.value }
