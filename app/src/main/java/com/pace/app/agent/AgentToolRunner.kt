@@ -586,7 +586,11 @@ internal class AgentToolRunner(private val transport: OpenAiModelTransport = Ope
 
     private fun toolError(reason: TaskError, cardId: String? = null) = buildJsonObject {
         put("ok", false)
-        put("reason", if (reason == TaskError.ArrangementSourceMissing) "原安排已不存在" else reason.name)
+        put("reason", when (reason) {
+            TaskError.ArrangementSourceMissing -> "原安排已不存在"
+            TaskError.StepNestingUnavailable -> "请在顶层任务下添加步骤"
+            else -> reason.name
+        })
         if (cardId != null) put("cardId", cardId)
     }
 
@@ -621,6 +625,7 @@ internal class AgentToolRunner(private val transport: OpenAiModelTransport = Ope
         移动现有安排前先核实指代。有多个合理对象时用空动作问清楚。对象和授权明确后按授权直接移动原安排；仅授权改期时保留执行范围和预计日期。
         ${if (optimize) "本轮是一键优化，只能建议。先评估今日和近期，确认有容量才查未来任务。" else ""}
         工具返回实体 ID，更新时使用实际 ID。预计日期和安排日期分别处理，部分工作先拆成可验证的步骤。
+        任务只有一级步骤，split 的目标必须是顶层任务。用户想细化已有步骤时，可先用文字列出具体操作，创建新的同级步骤前核实用户意图。
         用户提到已有任务而上下文没有 ID 时，用 readTask 的 query 按用户说出的名称或简称查找。多个对象都合理时，先问用户指的是哪项。
         先核实可能影响下一步的具体卡点，结合已知材料和尝试过的方法。缺少信息时可帮用户找核实途径、拟一句求助消息，并给出得到答案后的下一步。
         反复卡住时，可补前提、试一个更小的例子、换方法或讨论暂停。用户想继续挑战时，从现有线索给出一次具体检验和可判断的停点。
@@ -703,8 +708,8 @@ internal class AgentToolRunner(private val transport: OpenAiModelTransport = Ope
                 + "createTask 用 title/patch/rule/ref。同轮对新建任务的直接动作和提议可用 ref 作为 taskId。"
                 + "adjustTask 用 taskId/patch/arrangements，patch 支持 title/description，只有一次性顶层任务使用 startDate/expectedDate。"
                 + "arrangements 元素为 fromDate 与 target:{date,scope}，可用 null 取消。跳过顶层重复任务的当天安排用 skipOccurrence。"
-                + "split 用 taskId/steps:[{title,description,todayScope}]。用新步骤替换一次性任务原有的今日安排时，"
-                + "加 replaceToday=true，让 taskId 指向原安排的对象，只填写一个新步骤的 todayScope。"
+                + "split 用顶层任务的 taskId 和 steps:[{title,description,todayScope}]。用新步骤接替该一次性任务的今日安排时，"
+                + "加 replaceToday=true，只填写一个新步骤的 todayScope。"
                 + "updateArrangement 用 taskId/fromDate/toTaskId/scope。轮次动作提供 dueDate；完成提供 done；"
                 + "用户明确决定已有卡片时，使用 resolve，传 proposalId、cardIds、decision（accept、reject、只接受拆分时 acceptStepsOnly），mode 为 direct。"
                 + "重复规则 rule.frequency 是 daily/weekly/range，weekly 传 weekdays 1–7，range 传 start/end。"

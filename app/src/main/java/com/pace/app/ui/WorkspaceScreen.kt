@@ -560,6 +560,7 @@ internal fun TaskError.message(): String = when (this) {
     TaskError.InvalidDates -> "预计结束日期不能早于开始日期"
     TaskError.ParentCompleted -> "请先恢复已完成的上级"
     TaskError.TooManySteps -> "直接步骤最多 99 个"
+    TaskError.StepNestingUnavailable -> "请在顶层任务下添加步骤"
     TaskError.DateChanged -> "本地日期已更改，请刷新后重试"
     TaskError.ArrangementUnavailable -> "当前任务无法执行该安排操作"
     TaskError.ArrangementSourceMissing -> "原安排已不存在"

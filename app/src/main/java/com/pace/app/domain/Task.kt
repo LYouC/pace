@@ -48,7 +48,7 @@ internal data class TaskEdit(
 )
 
 internal enum class TaskError {
-    Missing, Changed, TitleRequired, TitleTooLong, InvalidDates, ParentCompleted, TooManySteps,
+    Missing, Changed, TitleRequired, TitleTooLong, InvalidDates, ParentCompleted, TooManySteps, StepNestingUnavailable,
     DateChanged, ArrangementUnavailable, ArrangementSourceMissing, InvalidProgress, InvalidWeight, RepeatWeekdaysRequired,
     RepeatUnavailable, Storage
 }
@@ -90,6 +90,7 @@ internal class TaskTree(private val tasks: List<Task>) {
             throw InvalidTask(TaskError.InvalidDates)
         }
         val task = existing ?: Task(edit.newTaskId, title)
+        if (task.parentId != null && steps.isNotEmpty()) throw InvalidTask(TaskError.StepNestingUnavailable)
         if (task.parentId != null && edit.repeatRule != null) throw InvalidTask(TaskError.RepeatUnavailable)
         edit.repeatRule?.validate()
         val schedule = edit.repeatRule?.let { task.repeatSchedule?.change(it, date) ?: RepeatSchedule(it, date) }

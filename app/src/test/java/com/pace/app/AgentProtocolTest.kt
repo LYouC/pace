@@ -57,6 +57,21 @@ class AgentProtocolTest {
     """.trimIndent()
 
     @Test
+    fun directAndProposedSplitsCannotAddStepsUnderAStep() {
+        val step = Task("step", "核对资料", parentId = task.id)
+        val base = snapshot.copy(tasks = listOf(task, step))
+        for (mode in listOf("direct", "proposal")) {
+            val actions = AgentCommands.decodeActions("""
+                [{"type":"split","mode":"$mode","taskId":"step","reason":"细化动作","steps":[{"title":"核对来源"}]}]
+            """.trimIndent())
+            val failure = assertThrows(InvalidTask::class.java) {
+                AgentCommands.apply(base, actions, date, date)
+            }
+            assertEquals(TaskError.StepNestingUnavailable, failure.error)
+        }
+    }
+
+    @Test
     fun invalidActionFieldTypesCannotBecomeDefaults() {
         val scheduled = Arrangement(date, task.id, 0, "核对原材料")
         val routine = Task("routine", "复习", repeatSchedule = RepeatSchedule(RepeatRule(RepeatFrequency.Daily), date))

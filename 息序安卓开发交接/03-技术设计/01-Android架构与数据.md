@@ -30,7 +30,7 @@ Room 本地工作区                   模型传输与凭据存储
 ## 领域入口与页面状态
 
 - `observeToday(date)`、`observeTaskList(filter)`、`observeTask(taskId)`、`observeHistory(page)` 和 `observeSession(sessionId)` 提供读取接口；细分投影共享一致的工作区来源。Compose 绑定 `UiState` 和用户意图，业务判断与数据库写入集中在应用层。预览可由样例数据直接渲染每种状态。
-- 今日查询一次计算日期命中和当天安排，并保留「区间命中」「已入队」「暂移」「跳过」的来源信息。同一个业务结果供近期 UI、一键优化的可用性、Agent 上下文、方案目标校验与未来查询去重使用。日期判定和候选去重以[专项规则](../01-产品与规则/03-重复轮次、步骤、进度与跨天任务.md)为准。任务和各层步骤可共享 ID 及关系统一的数据结构，由是否存在上级决定用户可见名称。
+- 今日查询一次计算日期命中和当天安排，并保留「区间命中」「已入队」「暂移」「跳过」的来源信息。同一个业务结果供近期 UI、一键优化的可用性、Agent 上下文、方案目标校验与未来查询去重使用。日期判定和候选去重以[专项规则](../01-产品与规则/03-重复轮次、步骤、进度与跨天任务.md)为准。任务和步骤共用数据结构，以 `parentId` 表达归属。新增步骤的写入仅接受顶层任务作为父项，旧库按已有关系读取。
 - `SaveTask`、`DeleteTaskTree`、`SetTaskDone`、`SetTaskProgress`、`ScheduleToday`、`DeferToday`、`MoveTodayGroup`、`SetOccurrenceDone`、`SkipOccurrence`、`RestoreOccurrence`、`UpdateRecurrence`、`StopRecurrence`、`ResumeRecurrence`、`RespondToCard` 都有明确参数和结果。优先把无效日期、已过期写入、数据冲突与无权限转换为用户可理解的反馈。
 - 当前标签、弹层、筛选、列表滚动位置和聚焦选择适合页面状态；主题、最近会话、消息、想法草稿、方案、能量与偏好属于持久数据。使用稳定 ID 恢复导航和滚动，避免把大对象和凭据放入导航参数。抽屉可见性与请求生命周期独立。
 

@@ -192,7 +192,7 @@ class RepeatPlanTest {
         assertFalse(workspace.plan(monday).displayedArrangements().any { it.taskId == leaf.id })
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, monday))
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, true, monday))
-        val adding = TaskEdit(branch.reference, branch.title, "", null, null, null, listOf("汇总"), weight = branch.weight)
+        val adding = edit(root, daily).copy(steps = listOf("汇总"))
         assertEquals(TaskResult.Saved, workspace.editTask(adding))
 
         val completed = workspace.plan(monday)
@@ -204,7 +204,8 @@ class RepeatPlanTest {
         assertTrue(completed.displayedArrangements().containsAll(arrangements))
         assertEquals(TaskResult.Failed(TaskError.ParentCompleted), workspace.setTaskCompleted(leaf.reference, false, monday))
 
-        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(root.reference, false, monday))
+        val rootAfterAdd = tasks.first { it.id == root.id }
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(rootAfterAdd.reference, false, monday))
         val restored = workspace.plan(monday)
         assertTrue(tasks.all { restored.displayTask(it).progress == 0 })
         assertTrue(restored.status(branch)!!.directlySkipped)

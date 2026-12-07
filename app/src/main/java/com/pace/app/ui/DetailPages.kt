@@ -278,6 +278,8 @@ internal fun TaskDetailsPage(
     var start by rememberSaveable(task?.id) { mutableStateOf(task?.expectedStart?.toString()) }
     var end by rememberSaveable(task?.id) { mutableStateOf(task?.expectedEnd?.toString()) }
     var newSteps by rememberSaveable(task?.id) { mutableStateOf<List<String>>(arrayListOf()) }
+    val canAddSteps = task?.parentId == null
+    val stepDrafts = if (canAddSteps) newSteps else emptyList()
     var showProgress by rememberSaveable(task?.id) { mutableStateOf(task?.showProgress ?: false) }
     var progress by rememberSaveable(task?.id) { mutableIntStateOf(task?.progress ?: 0) }
     var weight by rememberSaveable(task?.id) {
@@ -426,7 +428,8 @@ internal fun TaskDetailsPage(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             val branchColor = MaterialTheme.colorScheme.outlineVariant
-            DetailLine(Modifier.detailParentBranch(branchColor), icon = { DetailIcon(Icons.Outlined.Edit) }) {
+            val nameBranch = if (canAddSteps || steps.isNotEmpty()) Modifier.detailParentBranch(branchColor) else Modifier
+            DetailLine(nameBranch, icon = { DetailIcon(Icons.Outlined.Edit) }) {
                 DetailTextInput(
                     label = "${kind}名称",
                     value = name,
@@ -439,9 +442,10 @@ internal fun TaskDetailsPage(
                     validation = nameError,
                 )
             }
-            steps.forEach { step ->
+            steps.forEachIndexed { index, step ->
                 key(step.id) {
-                    Column(Modifier.detailBranch(branchColor).padding(start = 26.dp)) {
+                    val last = !canAddSteps && index == steps.lastIndex
+                    Column(Modifier.detailBranch(branchColor, last).padding(start = 26.dp)) {
                         DetailLine(Modifier.clickable(enabled = !saving, role = Role.Button) { onOpenTask(step) }) {
                             Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             DetailIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight)
@@ -450,7 +454,7 @@ internal fun TaskDetailsPage(
                     }
                 }
             }
-            newSteps.forEachIndexed { index, step ->
+            stepDrafts.forEachIndexed { index, step ->
                 val focusRequester = remember { FocusRequester() }
                 val invalid = index == invalidStepIndex
                 LaunchedEffect(nextFocus) {
@@ -480,12 +484,14 @@ internal fun TaskDetailsPage(
                     }),
                 )
             }
-            DetailLine(
-                Modifier.detailBranch(branchColor, last = true).padding(start = 26.dp)
-                    .clickable(enabled = !saving, role = Role.Button, onClick = addStep),
-            ) {
-                Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
-                Text("添加步骤", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+            if (canAddSteps) {
+                DetailLine(
+                    Modifier.detailBranch(branchColor, last = true).padding(start = 26.dp)
+                        .clickable(enabled = !saving, role = Role.Button, onClick = addStep),
+                ) {
+                    Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
+                    Text("添加步骤", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                }
             }
             HorizontalDivider(Modifier.padding(top = 4.dp))
             DetailSelector("重要性", importance, listOf(null) + Importance.entries, { it.label() }, icon = {
@@ -575,7 +581,7 @@ internal fun TaskDetailsPage(
             HorizontalDivider()
             todayArrangement?.let { Text(it.scopeLabel(), Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall) }
             if (task != null && repeat != null) RepeatDates(task, repeat, today)
-            if (steps.isNotEmpty() || newSteps.any(String::isNotBlank)) {
+            if (steps.isNotEmpty() || stepDrafts.any(String::isNotBlank)) {
                 val percent = if (steps.isEmpty() && task?.done != true) 0 else currentPercent
                 DetailProgressSummary(name, percent)
             } else {
@@ -648,7 +654,7 @@ internal fun TaskDetailsPage(
                         revealField(nameField)
                         return@Button
                     }
-                    invalidStepIndex = newSteps.indexOfFirst { it.trim().length > MaxTaskTitleLength }
+                    invalidStepIndex = stepDrafts.indexOfFirst { it.trim().length > MaxTaskTitleLength }
                     if (invalidStepIndex != -1) {
                         focusManager.clearFocus()
                         revealField(invalidStepField)
@@ -685,11 +691,11 @@ internal fun TaskDetailsPage(
                         importance = importance,
                         expectedStart = start?.let(LocalDate::parse).takeIf { rule == null },
                         expectedEnd = end?.let(LocalDate::parse).takeIf { rule == null },
-                        steps = newSteps.toList(),
+                        steps = stepDrafts.toList(),
                         newTaskId = newTaskId,
                         showProgress = showProgress,
                         progress = progress.takeIf {
-                            it != savedProgress && steps.isEmpty() && newSteps.none(String::isNotBlank) && rule == originalRule
+                            it != savedProgress && steps.isEmpty() && stepDrafts.none(String::isNotBlank) && rule == originalRule
                         },
                         weight = weightValue,
                         repeatRule = rule,

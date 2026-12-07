@@ -35,7 +35,7 @@ Agent 帮用户澄清目标和背景，处理中断、受阻与精力变化，�
 | --- | --- |
 | `createTask` | 明确授权时建立独立任务。`title`、字段 `patch`、可选顶层规则及同轮引用 `ref`。当前版本用 `split` 追加步骤。 |
 | `adjustTask` | 对同一任务一次提交目标字段 `title/description/startDate/expectedDate` 和 `arrangements[]`。每条日程带可选 `fromDate` 和目标 `{date, scope}` 或 `null`。新增需目标日期，修改保留缺省字段，取消用 `null`；目标冲突整份退回，已相同给无变化回执。 |
-| `split` | `taskId` 指向上级，与步骤 `title/description/todayScope?` 一起提交。`todayScope` 表示该新步骤安排到今天；与完成步骤及安排有关的用户可见文字统一使用「步骤」。 |
+| `split` | `taskId` 指向顶层任务，与一级步骤 `title/description/todayScope?` 一起提交。`todayScope` 表示该新步骤安排到今天。预演和提交共用手动编辑的一级步骤校验。 |
 | `updateArrangement` | 引用已有安排及其日期、承接任务 ID 与执行范围，原安排删除和承接安排保存为一个变更。 |
 | `setTaskDone` | 完成或恢复一次性任务，复用树范围、版本和进度规则。 |
 | `updateRecurrence` / `stopRecurrence` / `resumeRecurrence` / `deleteRecurringTask` | 重复生命周期。删除覆盖子树时传明确的 `includeChildren`，可在执行前确认范围。 |

@@ -1,6 +1,8 @@
 package com.pace.app
 
 import com.pace.app.data.InMemoryWorkspace
+import com.pace.app.data.WorkspaceSnapshot
+import com.pace.app.domain.Task
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
@@ -39,19 +41,41 @@ class TaskTreeTest {
     }
 
     @Test
-    fun newDescendantsInheritCompletionAndRequireRestoringTheAncestor() = runBlocking {
+    fun completedTaskCanStillAddDirectSteps() = runBlocking {
         val workspace = InMemoryWorkspace()
         workspace.editTask(newTask("报告", listOf("核对数据")))
         workspace.setTaskCompleted(workspace.snapshot.value.tasks.first().reference, true)
+        val root = workspace.snapshot.value.tasks.first()
+        assertEquals(TaskResult.Saved, workspace.editTask(newTask(root.title, listOf("核对来源")).copy(task = root.reference)))
         val child = workspace.snapshot.value.tasks.last()
-        workspace.editTask(newTask(child.title, listOf("核对来源")).copy(task = child.reference))
-        val grandchild = workspace.snapshot.value.tasks.last()
 
+        assertEquals(root.id, child.parentId)
         assertTrue(workspace.snapshot.value.tasks.all { it.done })
         assertEquals(
             TaskResult.Failed(TaskError.ParentCompleted),
-            workspace.setTaskCompleted(grandchild.reference, false),
+            workspace.setTaskCompleted(child.reference, false),
         )
+    }
+
+    @Test
+    fun addingStepsToAStepRejectsTheEntireEdit() = runBlocking {
+        val workspace = InMemoryWorkspace()
+        workspace.editTask(newTask("报告", listOf("核对数据")))
+        val original = workspace.snapshot.value
+        val child = original.tasks.last()
+        val edit = newTask("修改名称", listOf("核对来源")).copy(task = child.reference)
+        assertEquals(TaskResult.Failed(TaskError.StepNestingUnavailable), workspace.editTask(edit))
+        assertEquals(original, workspace.snapshot.value)
+    }
+
+    @Test
+    fun existingNestedStepsStillSupportEditingRestoringAndDeleting() = runBlocking {
+        val root = Task("root", "报告", progress = 4)
+        val child = Task("step", "核对数据", parentId = root.id, progress = 4)
+        val grandchild = Task("legacy", "核对来源", parentId = child.id, progress = 4)
+        val workspace = InMemoryWorkspace(WorkspaceSnapshot(tasks = listOf(root, child, grandchild)))
+        assertEquals(TaskResult.Saved, workspace.editTask(newTask("核对新来源", emptyList()).copy(task = grandchild.reference)))
+        assertEquals(child.id, workspace.snapshot.value.tasks.last().parentId)
         workspace.setTaskCompleted(workspace.snapshot.value.tasks.first().reference, false)
         assertFalse(workspace.snapshot.value.tasks.any { it.done })
         val branch = workspace.snapshot.value.tasks.first { it.id == child.id }
