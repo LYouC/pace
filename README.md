@@ -4,7 +4,7 @@ pace 是一款本地优先的 Android 任务管理应用。用「今日」安排
 
 **[下载最新 APK](https://github.com/LYouC/pace/releases/latest/download/pace.apk)** · [查看历史版本](https://github.com/LYouC/pace/releases)
 
-需要 Android 17（API 37）或更新版本。下载入口在首次发布成功后可用。
+需要 Android 17（API 37）或更新版本。
 
 ## 功能
 
