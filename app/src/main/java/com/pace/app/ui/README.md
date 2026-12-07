@@ -7,6 +7,7 @@
 | [WorkspaceScreen.kt](WorkspaceScreen.kt) 和 [PaceTheme.kt](PaceTheme.kt) | 主导航、详情返回、模型设置入口、Agent 悬浮球和主题 |
 | [TodayViewModel.kt](TodayViewModel.kt) 和 [SkipTodayActions.kt](SkipTodayActions.kt) | 工作区投影、列表命令、跳过及限时撤销 |
 | [TaskPages.kt](TaskPages.kt) 和 [TodayDrag.kt](TodayDrag.kt) | 今日分区、总表筛选、分支卡片、进度和跨区拖动 |
+| [TaskListBranches.kt](TaskListBranches.kt) | 总表可见任务分组、缩进和父子连线 |
 | [DetailPages.kt](DetailPages.kt) 和 [TaskDetailControls.kt](TaskDetailControls.kt) | 紧凑任务表单、日期、设置和数据说明 |
 | [TaskDetailDraft.kt](TaskDetailDraft.kt) 和 [ModelSettingsViewModel.kt](ModelSettingsViewModel.kt) | 写入回执、转屏恢复和任务草稿合并 |
 | [AgentSheet.kt](AgentSheet.kt) | 对话抽屉、草稿、历史、上下文和调整卡 |
@@ -18,5 +19,7 @@
 今日卡片用描边区分聚焦组，重复类型显示在名称旁。列表预计日期用短日期显示，并为读屏提供完整日期与逾期语义。完成控件、任务名称和更多菜单各自可点按。总表搜索可单独清空，筛选在大字号时分行，悬浮球在软键盘打开时让出输入空间。
 
 今日的历史待处理与已完成分区共用折叠标题，历史项左侧显示任务和原安排，右侧显示加入待推进或今日已安排状态。
+
+总表树线从父任务完成控件下方跨过进度区，沿可见步骤延续，在每组最后一个步骤处转弯收尾。筛选隐藏直接上级时，匹配的步骤单独成卡并显示上级名称。
 
 设置和对话历史使用同主题的描边卡片。对话抽屉的消息区独立滚动，快捷语句支持横向滑动。键盘打开时输入区和发送动作同行，标题栏避开状态栏。模型表单可用软键盘逐项切换，API Key 保持遮蔽。

@@ -130,7 +130,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-private const val MaxStepIndentation = 3
 private val spokenDateFormat = DateTimeFormatter.ofPattern("uuuu年M月d日")
 private val compactDateFormat = DateTimeFormatter.ofPattern("uu-MM-dd")
 
@@ -521,11 +520,7 @@ internal fun TaskListPage(
         }
     }
     val visibleIds = remember(visible) { visible.mapTo(hashSetOf(), Task::id) }
-    val visibleGroupIds = remember(visible, tree, visibleIds) {
-        visible.map { task ->
-            tree.ancestorsOf(task).takeWhile { it.id in visibleIds }.lastOrNull()?.id ?: task.id
-        }
-    }
+    val taskRows = remember(visible, tree, visibleIds) { taskListRows(visible, visibleIds, tree) }
     val selectedIds = management.selected.filter { it in visibleIds }
     LaunchedEffect(visibleIds, state.loaded, state.loadFailed) {
         if (state.loaded && !state.loadFailed) management.selected = management.selected.filter { it in visibleIds }
@@ -539,7 +534,7 @@ internal fun TaskListPage(
     val restoreId = restoreTaskPath.firstOrNull { it in visibleIds }
     val returnTarget = if (state.loaded && restoreTaskPath.isNotEmpty()) {
         if (restoreId == null) TaskFocusTarget("filters", 2) else TaskFocusTarget(
-            restoreId, 3 + (if (managing) 1 else 0) + visible.indexOfFirst { it.id == restoreId }, restoreId,
+            restoreId, 3 + (if (managing) 1 else 0) + taskRows.indexOfFirst { it.task.id == restoreId }, restoreId,
         )
     } else null
     val activeCompletionFilter = completion != CompletionFilter.All
@@ -619,11 +614,10 @@ internal fun TaskListPage(
                 })
             }
         }
-        itemsIndexed(visible, key = { _, task -> task.id }) { index, task ->
-            val group = visibleGroupIds[index]
-            val first = visibleGroupIds.getOrNull(index - 1) != group
-            val last = visibleGroupIds.getOrNull(index + 1) != group
-            val depth = tree.ancestorsOf(task).takeWhile { it.id in visibleIds }.take(MaxStepIndentation + 1).count()
+        itemsIndexed(taskRows, key = { _, row -> row.task.id }) { index, row ->
+            val task = row.task
+            val first = taskRows.getOrNull(index - 1)?.groupId != row.groupId
+            val last = taskRows.getOrNull(index + 1)?.groupId != row.groupId
             Box(taskCardSegment(first, last)) {
                 TaskSummary(
                     task, state.date, onOpen, onToggle,
@@ -631,13 +625,13 @@ internal fun TaskListPage(
                     state.repeating[task.id], onRepeatAction, { repeatHistoryTaskId = it.id },
                     onDelete = if (managing) null else { { deletion.request(listOf(task.id)) } },
                     modifier = if (returnTarget?.taskId == task.id) returnModifier else Modifier,
-                    indentation = depth,
+                    indentation = row.indentation,
                     showParent = task.parentId !in visibleIds,
                     selection = if (managing) task.id in selectedIds else null,
                     onSelect = { checked ->
                         management.selected = if (checked) selectedIds + task.id else selectedIds - task.id
                     },
-                    lastInGroup = last,
+                    listRow = row,
                 )
             }
         }
@@ -854,6 +848,7 @@ private fun TaskSummary(
     onSelect: (Boolean) -> Unit = {},
     focusedGroup: Boolean = false,
     lastInGroup: Boolean = false,
+    listRow: TaskListRow? = null,
 ) {
     var confirmStop by key(today, repeat?.due) { rememberSaveable { mutableStateOf(false) } }
     val kind = if (task.parentId == null) "任务" else "步骤"
@@ -879,11 +874,13 @@ private fun TaskSummary(
     val rowState = if (focusedGroup && task.id == plan.focusedId) "已聚焦" else availability
     val colors = MaterialTheme.colorScheme
     val depth = indentation.coerceAtMost(MaxStepIndentation)
-    val branch = if (depth == 0) Modifier else Modifier.padding(start = (4 + (depth - 1) * 16).dp)
+    val branch = if (listRow != null || depth == 0) Modifier else Modifier.padding(start = (4 + (depth - 1) * 16).dp)
         .detailBranch(if (focusedGroup) focusOutline else colors.outlineVariant, last = lastInGroup).padding(start = 16.dp)
+    val listBranch = if (listRow == null) Modifier else Modifier.taskListBranch(listRow, colors.outlineVariant)
+        .padding(start = listRow.startPadding)
     Column(Modifier.fillMaxWidth().then(branch)) {
         Row(
-            Modifier.fillMaxWidth().padding(end = 4.dp),
+            Modifier.fillMaxWidth().then(listBranch).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (staticRepeat != null) {
@@ -892,7 +889,7 @@ private fun TaskSummary(
                     staticRepeat.skipped -> "–"
                     else -> "•"
                 }
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(TaskStatusTargetSize), contentAlignment = Alignment.Center) {
                     Text(
                         marker, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clearAndSetSemantics { },
@@ -902,7 +899,7 @@ private fun TaskSummary(
                 val checked = selection ?: task.done
                 val tint = if (locked) colors.onSurfaceVariant else colors.onPrimaryContainer
                 Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).toggleable(checked, enabled = !locked,
+                    Modifier.size(TaskStatusTargetSize).clip(RoundedCornerShape(8.dp)).toggleable(checked, enabled = !locked,
                         role = Role.Checkbox, onValueChange = { if (selection != null) onSelect(it) else onToggle(task, it) })
                         .semantics {
                             contentDescription = "$checkboxLabel ${task.title}"
@@ -912,7 +909,7 @@ private fun TaskSummary(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(18.dp).border(1.5.dp, tint, RoundedCornerShape(3.dp)),
+                    Box(Modifier.size(TaskStatusMarkSize).border(1.5.dp, tint, RoundedCornerShape(3.dp)),
                         contentAlignment = Alignment.Center) {
                         if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = tint)
                     }
@@ -1025,7 +1022,10 @@ private fun TaskSummary(
         if (selection == null && task.parentId == null) {
             val hasSteps = tree.hasSteps(task)
             if (hasSteps || task.showProgress) {
-                TaskProgressRow(task.title, tree.percent(task), Modifier.padding(start = 48.dp, end = 12.dp, bottom = 8.dp)) {
+                val progressBranch = if (listRow?.hasVisibleChildren == true) {
+                    Modifier.taskListBranchBelowRoot(colors.outlineVariant)
+                } else Modifier
+                TaskProgressRow(task.title, tree.percent(task), progressBranch.padding(start = TaskStatusTargetSize, end = 12.dp, bottom = 8.dp)) {
                     if (repeat?.canAct != false && !hasSteps) {
                         key(today, repeat?.due) {
                             ProgressStageMenu(task.title, task.progress) { onProgress(task, it) }
