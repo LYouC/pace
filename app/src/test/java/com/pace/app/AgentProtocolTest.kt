@@ -6,6 +6,7 @@ import com.pace.app.agent.AgentContext
 import com.pace.app.agent.AgentToolRunner
 import com.pace.app.agent.ModelFailure
 import com.pace.app.agent.KoogModelTransport
+import com.pace.app.data.CardRow
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
 import com.pace.app.data.ModelSettings
@@ -40,6 +41,7 @@ import mockwebserver3.MockWebServer
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -199,6 +201,43 @@ class AgentProtocolTest {
             assertEquals("/v1/chat/completions", request.url.encodedPath)
             assertEquals("Bearer fake-key", request.headers["Authorization"])
             assertEquals("application/json; charset=utf-8", request.headers["Content-Type"])
+            val messages = Json.parseToJsonElement(requireNotNull(request.body).utf8()).jsonObject.getValue("messages").jsonArray
+            val system = messages.first().jsonObject.getValue("content").jsonPrimitive.content
+            assertFalse(system.contains("当前会话还有最近消息窗口之前的消息。"))
+            assertFalse(system.contains("# 当前会话待确认"))
+            assertFalse(system.contains("# 近期处理结果"))
+        }
+    }
+
+    @Test
+    fun systemPromptIncludesWorkspaceAndAvailableConversationContext() = runBlocking {
+        withHttps { server, runner, credentials ->
+            server.enqueue(finalReply())
+            val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), task.id, null, "")
+            val previous = MessageRow("previous", "session", "Assistant", "先整理本周数据。", 0, false, null, "Completed")
+            val current = MessageRow("current", "session", "User", "按之前定的时间排。", 1, false, null, "Running")
+            val pending = CardRow("pending", previous.id, task.id, task.title, date.toString(), "整理数据", "", "Pending")
+            val accepted = pending.copy(id = "accepted", scope = "核对原始记录", status = "Accepted")
+            val conversation = AgentConversationContext(
+                recent = listOf(previous, current),
+                pending = listOf(pending),
+                hasEarlierMessages = true,
+                decided = listOf(accepted),
+            )
+            runner.respond(credentials, current, context, conversation, { _, _ -> emptyList() }, {})
+
+            val request = Json.parseToJsonElement(requireNotNull(server.takeRequest().body).utf8()).jsonObject
+            val messages = request.getValue("messages").jsonArray.map { it.jsonObject }
+            assertEquals(listOf("system", "assistant", "user"), messages.map { it.getValue("role").jsonPrimitive.content })
+            val system = messages.first().getValue("content").jsonPrimitive.content
+            assertTrue(system.contains("# 安排原则"))
+            assertTrue(system.contains("# 正反案例"))
+            assertTrue(system.contains("最近最多 ${AgentConversationContext.MessageLimit} 条消息"))
+            assertTrue(system.contains("本轮设备本地时间 $date"))
+            assertTrue(system.contains("当前会话还有最近消息窗口之前的消息。"))
+            assertTrue(system.contains("# 当前会话待确认\n报告 (任务 report)\n整理数据"))
+            assertTrue(system.contains("# 近期处理结果\n报告 · 已接受\n核对原始记录"))
+            assertEquals(listOf(previous.text, current.text), messages.drop(1).map { it.getValue("content").jsonPrimitive.content })
         }
     }
 

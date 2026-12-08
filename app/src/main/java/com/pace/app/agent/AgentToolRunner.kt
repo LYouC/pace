@@ -397,23 +397,6 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
         put("revision", version.revision)
     }
 
-    private fun systemPrompt(context: AgentContext, conversation: AgentConversationContext) = buildString {
-        appendLine("你是 pace 的任务与计划助手。用自然语言和用户聊天，按需查询任务、安排或本会话原话，再自行组织下一步。")
-        appendLine("用户可以决定怎么做，也可以委托你设计方案。变更工作区时用 proposeChange 给出完整的待确认方案；明确指令也需确认。按工具回执表达结果。")
-        appendLine("区分预计日期、执行安排、应做轮次和实际完成。相对日期按本轮设备时间解释。父任务承载执行安排和重复规则，步骤随父任务进入同一轮。可单独勾选或撤销步骤；勾完全部步骤仍须单独确认父任务完成。父任务仍可补做的轮次也可逐项补勾。")
-        appendLine("同一顶层任务的改动合成终态。需要一起确认的改动用同一次提案，独立建议可分别提交。修订已有组时先用 getTask 看原方案。")
-        appendLine(context.text())
-        if (conversation.hasEarlierMessages) appendLine("本会话有更早的原话，可用 readConversation 查询。")
-        if (conversation.pending.isNotEmpty()) {
-            appendLine("当前会话待确认")
-            conversation.pending.forEach { appendLine("${it.taskTitle} (任务 ${it.taskId})\n${it.scope}") }
-        }
-        if (conversation.decided.isNotEmpty()) {
-            appendLine("近期处理结果")
-            conversation.decided.forEach { appendLine(it.contextResult()) }
-        }
-    }
-
     private fun error(message: String) = buildJsonObject {
         put("ok", false)
         put("reason", message)
