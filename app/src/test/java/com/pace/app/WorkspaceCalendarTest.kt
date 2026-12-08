@@ -69,7 +69,7 @@ class WorkspaceCalendarTest {
 
     @Test
     fun fakeModelStreamsDeterministicFragments() = runBlocking {
-        val result = FakeModelTransport().stream("帮我开始").toList()
+        val result = FakeModelTransport().stream().toList()
 
         assertEquals(listOf("可以先", "选一个能开始的步骤。"), result)
     }

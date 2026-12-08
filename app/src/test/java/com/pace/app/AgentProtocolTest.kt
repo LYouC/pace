@@ -3,7 +3,7 @@ package com.pace.app
 import com.pace.app.agent.AgentCommands
 import com.pace.app.agent.AgentConversationContext
 import com.pace.app.agent.AgentContext
-import com.pace.app.agent.AgentToolRunner
+import com.pace.app.agent.AgentRuntime
 import com.pace.app.agent.ModelFailure
 import com.pace.app.agent.KoogModelTransport
 import com.pace.app.data.CardRow
@@ -32,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -200,7 +201,7 @@ class AgentProtocolTest {
             val request = server.takeRequest()
             assertEquals("/v1/chat/completions", request.url.encodedPath)
             assertEquals("Bearer fake-key", request.headers["Authorization"])
-            assertEquals("application/json; charset=utf-8", request.headers["Content-Type"])
+            assertEquals("application/json", request.headers["Content-Type"]?.substringBefore(';'))
             val messages = Json.parseToJsonElement(requireNotNull(request.body).utf8()).jsonObject.getValue("messages").jsonArray
             val system = messages.first().jsonObject.getValue("content").jsonPrimitive.content
             assertFalse(system.contains("当前会话还有最近消息窗口之前的消息。"))
@@ -322,6 +323,41 @@ class AgentProtocolTest {
     }
 
     @Test
+    fun toolBatchRunsInOrderAndRetryResendsItsReceipts() = runBlocking {
+        withHttps { server, runner, credentials ->
+            val proposalArgs = JsonPrimitive("""{"actions":[$proposal],"reason":"整理报告"}""")
+            val taskArgs = JsonPrimitive("""{"taskId":"report"}""")
+            server.enqueue(sse(frame(
+                """
+                {"content":"正在核对","tool_calls":[
+                  {"index":0,"id":"proposal","type":"function","function":{"name":"proposeChange","arguments":$proposalArgs}},
+                  {"index":1,"id":"task","type":"function","function":{"name":"getTask","arguments":$taskArgs}}
+                ]}
+                """.trimIndent(), "tool_calls",
+            )))
+            server.enqueue(MockResponse.Builder().code(503).build())
+            server.enqueue(finalReply())
+
+            val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
+            val turn = respond(runner, credentials, context)
+
+            assertEquals("先整理已有材料。", turn.text)
+            val proposalVersion = turn.proposals.single().version
+            assertEquals(3, server.requestCount)
+            server.takeRequest()
+            val firstFollowup = requireNotNull(server.takeRequest().body).utf8()
+            val retriedFollowup = requireNotNull(server.takeRequest().body).utf8()
+            assertEquals(firstFollowup, retriedFollowup)
+            val receipts = Json.parseToJsonElement(retriedFollowup).jsonObject.getValue("messages").jsonArray
+                .map { it.jsonObject }.filter { it.getValue("role").jsonPrimitive.content == "tool" }
+            assertEquals(listOf("proposal", "task"), receipts.map { it.getValue("tool_call_id").jsonPrimitive.content })
+            val lookup = Json.parseToJsonElement(receipts.last().getValue("content").jsonPrimitive.content).jsonObject
+            val pending = lookup.getValue("pendingGroups").jsonArray.single().jsonObject
+            assertEquals(proposalVersion.id, pending.getValue("groupId").jsonPrimitive.content)
+        }
+    }
+
+    @Test
     fun truncatedReplyCannotPublishAPreparedProposal() = runBlocking {
         withHttps { server, runner, credentials ->
             server.enqueue(toolReply("""{"actions":[$proposal],"reason":"先整理"}"""))
@@ -335,7 +371,7 @@ class AgentProtocolTest {
     }
 
     private suspend fun withHttps(
-        block: suspend (MockWebServer, AgentToolRunner, ModelCredentials) -> Unit,
+        block: suspend (MockWebServer, AgentRuntime, ModelCredentials) -> Unit,
     ) {
         val certificate = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
@@ -347,12 +383,12 @@ class AgentProtocolTest {
             server.start(InetAddress.getByName("127.0.0.1"), 0)
             val url = server.url("/v1").newBuilder().host("127.0.0.1").build().toString()
             val credentials = ModelCredentials(ModelSettings(url, "pace-test", true), "fake-key")
-            block(server, AgentToolRunner(KoogModelTransport(client)), credentials)
+            block(server, AgentRuntime(KoogModelTransport(client)), credentials)
         }
     }
 
     private suspend fun respond(
-        runner: AgentToolRunner, credentials: ModelCredentials,
+        runner: AgentRuntime, credentials: ModelCredentials,
         context: AgentContext,
         text: String = "帮我优化今天的安排",
     ): com.pace.app.agent.PreparedTurn {

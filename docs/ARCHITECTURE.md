@@ -10,7 +10,7 @@ pace 是本地优先的原生 Android 应用，运行基线为 Android 17（API 
 | 界面与状态 | 单 Activity，Jetpack Compose 与 Material 3 构建界面，Navigation Compose 管理页面导航。AndroidX ViewModel、Kotlin 协程和 `StateFlow` 驱动页面状态。 |
 | 任务与会话存储 | Room 管理本机 SQLite 数据库 `pace.db`，通过 KSP 生成代码。工作区、会话、消息、草稿、调整卡和确认组共用数据库，关联写入通过事务完成。 |
 | 偏好与凭据 | `SharedPreferences` 分开保存工作台偏好和模型配置。API Key 用 Android Keystore 中的密钥加密后存入应用私有偏好，凭据文件排除在云备份和设备传输之外。 |
-| Agent 与模型 | Koog 接管用户配置的 OpenAI 兼容模型接口和流式处理。pace 协调会话、工具、预演和确认。调试构建支持假传输和脱敏请求预览。 |
+| Agent 与模型 | Koog 使用用户配置的 OpenAI 兼容模型，负责流式处理、工具 Schema 和参数解码、工具调用循环及模型请求重试。pace 管理本机会话、工具业务、预演和确认。调试构建支持假传输和脱敏请求预览。 |
 
 SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版本见 [Gradle 版本目录](../gradle/libs.versions.toml)。
 
@@ -49,4 +49,4 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 
 **跨天待推进。** 今日投影从每个普通顶层任务截至设备当天的最新安排读取队列状态。跨天仍使用原记录，显式暂移时写入当日暂移记录，覆盖更早的有效安排。界面和 Agent 读取同一个投影。
 
-**Agent 会话与变更。** 用户发送后，协调器读取工作区业务视图和会话上下文。模型自行查询、提案和回答。提案按顶层任务汇总最终差异，作为待确认组随助手回复保存。用户确认指定版本时，pace 在 Room 事务中重验并应用整组，拒绝只更新卡片状态。
+**Agent 会话与变更。** 用户发送后，协调器读取工作区业务视图和会话上下文，交给本轮 Koog Agent。Koog 按模型返回的调用依次执行工具，将回执写入本轮提示并继续请求。界面显示流式文字。提案按顶层任务汇总最终差异，作为待确认组随助手最终回复保存。用户确认指定版本时，pace 在 Room 事务中重验并应用整组，拒绝只更新卡片状态。

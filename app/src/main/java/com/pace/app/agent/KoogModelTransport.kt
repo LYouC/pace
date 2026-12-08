@@ -3,19 +3,25 @@ package com.pace.app.agent
 import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.http.client.KoogHttpClient
 import ai.koog.http.client.KoogHttpClientException
-import ai.koog.http.client.okhttp.fromOkHttpClient
+import ai.koog.http.client.ktor.KtorKoogHttpClient
 import ai.koog.prompt.Prompt
+import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
-import ai.koog.prompt.executor.clients.openai.base.OpenAICompatibleToolDescriptorSchemaGenerator
+import ai.koog.prompt.executor.clients.openai.base.AbstractOpenAILLMClient
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIStreamChoice
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIStreamDelta
 import ai.koog.prompt.executor.clients.openai.models.OpenAIChatCompletionStreamResponse
-import ai.koog.prompt.llm.LLMCapability
-import ai.koog.prompt.llm.LLMProvider
+import ai.koog.prompt.executor.clients.retry.RetryConfig
+import ai.koog.prompt.executor.clients.retry.RetryablePattern
+import ai.koog.prompt.executor.clients.retry.toRetryingClient
+import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.llm.LLModel
+import ai.koog.prompt.message.Message
+import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.streaming.IncompleteStreamException
 import ai.koog.prompt.streaming.StreamFrame
+import ai.koog.prompt.streaming.toMessageResponse
 import com.pace.app.data.ModelCredentials
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KLoggerFactory
@@ -23,17 +29,17 @@ import io.github.oshai.kotlinlogging.KLoggingEventBuilder
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import io.github.oshai.kotlinlogging.Level
 import io.github.oshai.kotlinlogging.Marker
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 import java.io.IOException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -45,29 +51,19 @@ internal class ModelFailure(
     val retryAfterMillis: Long? = null,
 ) : IOException(message)
 
-internal class AgentTool(
-    name: String,
-    description: String,
-    val schema: JsonObject,
-) : ToolDescriptor(name, description)
-
 internal class KoogModelTransport(
-    private val backend: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(50, TimeUnit.SECONDS)
-        .callTimeout(115, TimeUnit.SECONDS)
-        .build(),
+    private val backend: OkHttpClient = OkHttpClient(),
 ) {
     init {
         configureKoogLogging
     }
 
-    fun stream(
+    fun executor(
         credentials: ModelCredentials,
-        prompt: Prompt,
-        tools: List<AgentTool>,
-        onRequest: ((String) -> Unit)? = null,
-    ): Flow<StreamFrame> = flow {
+        onPreview: (String) -> Unit,
+        onRequest: ((String) -> Unit)?,
+        onRetry: (Int) -> Unit,
+    ): MultiLLMPromptExecutor {
         val address = credentials.settings.address.toHttpUrl()
         val target = if (address.encodedPath.trimEnd('/').endsWith("/chat/completions")) address
             else (address.toString().trimEnd('/') + "/chat/completions").toHttpUrl()
@@ -77,13 +73,8 @@ internal class KoogModelTransport(
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(false)
-            .addNetworkInterceptor { chain ->
-                // Koog provides serialized JSON as a string. Some compatible services require the JSON media type.
-                val request = chain.request().newBuilder().header("Content-Type", "application/json; charset=utf-8").build()
-                chain.proceed(request)
-            }
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder().header("Authorization", "Bearer ${credentials.key}").build()
+                val request = chain.request()
                 if (onRequest != null) {
                     val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
                     val escapedKey = Json.encodeToString(credentials.key).removeSurrounding("\"")
@@ -92,33 +83,96 @@ internal class KoogModelTransport(
                 chain.proceed(request).also { retryAfter = it.header("Retry-After") }
             }
             .build()
-        val httpClient = KoogHttpClient.fromOkHttpClient("pace", privateModelLogger, client)
-        val modelClient = PaceOpenAiClient(OpenAIClientSettings(chatCompletionsPath = target.toString()), httpClient)
-        val model = LLModel(
-            LLMProvider.OpenAI, credentials.settings.model,
-            listOf(LLMCapability.Completion, LLMCapability.Tools, LLMCapability.OpenAIEndpoint.Completions),
-        )
-        try {
-            modelClient.executeStreaming(prompt, model, tools).collect { frame ->
-                if (frame is StreamFrame.End) {
-                    when (frame.finishReason) {
-                        "stop", "tool_calls" -> Unit
-                        null -> throw ModelFailure("模型回复中断，可以重试", retryable = true)
-                        "length", "content_filter" -> throw ModelFailure("模型回复未完整生成")
-                        else -> throw ModelFailure("模型返回了不支持的结束状态")
-                    }
-                }
-                emit(frame)
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: ModelFailure) {
-            throw failure
-        } catch (failure: Exception) {
-            throw safeFailure(failure, retryAfter)
-        } finally {
-            httpClient.close()
+        val ktor = HttpClient(OkHttp) {
+            followRedirects = false
+            engine { preconfigured = client }
         }
+        val settings = OpenAIClientSettings(
+            baseUrl = target.newBuilder().encodedPath("/").query(null).fragment(null).build().toString(),
+            chatCompletionsPath = target.toString(),
+            timeoutConfig = ConnectionTimeoutConfig(115_000, 15_000, 50_000),
+        )
+        val httpClient = AbstractOpenAILLMClient.createConfiguredHttpClient(
+            apiKey = credentials.key,
+            settings = settings,
+            httpClientFactory = KtorKoogHttpClient.Factory(ktor, logger = privateModelLogger),
+            clientName = "pace",
+        )
+        var lastFailure: ModelFailure? = null
+        var retryCount = 0
+        val streamingClient = object : PaceOpenAiClient(settings, httpClient) {
+            override fun close() {
+                super.close()
+                ktor.close()
+            }
+
+            override suspend fun execute(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>) = try {
+                retryAfter = null
+                readResponse(this, prompt, model, tools, onPreview)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val classified = failure as? ModelFailure ?: safeFailure(failure, retryAfter)
+                lastFailure = classified
+                throw classified
+            }
+        }
+        val retryingClient = streamingClient.toRetryingClient(
+            RetryConfig(
+                maxAttempts = 4,
+                initialDelay = 250.milliseconds,
+                retryablePatterns = listOf(RetryablePattern.Custom {
+                    retryCount < 3 && lastFailure?.retryable == true
+                }),
+                retryAfterExtractor = {
+                    onRetry(++retryCount)
+                    lastFailure?.retryAfterMillis?.milliseconds
+                },
+            ),
+        )
+        return MultiLLMPromptExecutor(retryingClient)
+    }
+
+    // Koog's single-run strategy requests complete messages. Forward text as it arrives and
+    // supply the assembled response only after the stream has finished successfully.
+    private suspend fun readResponse(
+        client: OpenAILLMClient,
+        prompt: Prompt,
+        model: LLModel,
+        tools: List<ToolDescriptor>,
+        onPreview: (String) -> Unit,
+    ): Message.Assistant {
+        val frames = mutableListOf<StreamFrame>()
+        val preview = StringBuilder()
+        var hasToolCall = false
+        client.executeStreaming(prompt, model, tools).collect { frame ->
+            when (frame) {
+                is StreamFrame.TextDelta -> if (!hasToolCall) {
+                    preview.append(frame.text)
+                    onPreview(preview.toString())
+                }
+                is StreamFrame.ToolCallDelta -> if (!hasToolCall) {
+                    hasToolCall = true
+                    onPreview("")
+                }
+                is StreamFrame.ToolCallComplete -> {
+                    if (frame.id.isNullOrBlank()) throw ModelFailure("工具调用缺少标识")
+                    frames.add(frame)
+                }
+                is StreamFrame.TextComplete, is StreamFrame.ReasoningComplete, is StreamFrame.End -> frames.add(frame)
+                else -> Unit
+            }
+        }
+        when (val finish = (frames.lastOrNull() as? StreamFrame.End)?.finishReason) {
+            "stop", "tool_calls" -> if (!hasToolCall && (finish != "stop" || preview.isBlank())) {
+                throw ModelFailure("模型没有返回完整回复")
+            }
+            null -> throw ModelFailure("模型回复中断，可以重试", retryable = true)
+            "length", "content_filter" -> throw ModelFailure("模型回复未完整生成")
+            else -> throw ModelFailure("模型返回了不支持的结束状态")
+        }
+        val response = frames.toMessageResponse()
+        return if (hasToolCall) response.copy(parts = response.parts.filterNot { it is MessagePart.Text }) else response
     }
 
     private fun safeFailure(error: Exception, retryAfter: String?): ModelFailure {
@@ -147,13 +201,9 @@ internal class KoogModelTransport(
     }
 }
 
-private class PaceOpenAiClient(settings: OpenAIClientSettings, httpClient: KoogHttpClient) : OpenAILLMClient(
+private open class PaceOpenAiClient(settings: OpenAIClientSettings, httpClient: KoogHttpClient) : OpenAILLMClient(
     settings = settings,
     httpClient = httpClient,
-    toolsConverter = object : OpenAICompatibleToolDescriptorSchemaGenerator() {
-        override fun generate(toolDescriptor: ToolDescriptor): JsonObject =
-            (toolDescriptor as AgentTool).schema
-    },
 ) {
     override fun processStreamingResponse(response: Flow<OpenAIChatCompletionStreamResponse>) =
         super.processStreamingResponse(response.map { chunk ->

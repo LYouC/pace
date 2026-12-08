@@ -1,12 +1,13 @@
 # Agent
 
-- [AgentCoordinator.kt](AgentCoordinator.kt) 管理发送、取消、重试和会话隔离。
+- [AgentCoordinator.kt](AgentCoordinator.kt) 管理发送、取消、手动重试和会话隔离，整轮成功后保存回复和待确认组。
 - [AgentContext.kt](AgentContext.kt) 整理设备时间、能量、偏好和相关任务。
 - [AgentSystemPrompt.kt](AgentSystemPrompt.kt) 用一段多行文本维护角色、安排原则、历史查阅规则、确认规则和案例，并按本轮数据拼接工作区与会话状态。
-- [AgentToolRunner.kt](AgentToolRunner.kt) 提供任务、安排、容量和会话查询，并暂存模型提出的调整组。模型按需调用，普通对话可直接结束。
-- [AgentToolDefinitions.kt](AgentToolDefinitions.kt) 集中维护发给模型的工具说明和参数 Schema。工具说明交代调用场景、回执和示例，参数说明记录字段含义、默认值和分页方法。编辑时对照执行和动作校验逻辑。编写依据见[工具说明参考](../../../../../../../../docs/AGENT_TOOL_PROMPT_REFERENCES.md)。
+- [AgentRuntime.kt](AgentRuntime.kt) 给 Koog 单轮策略提供系统消息、近期会话和本轮工具。Koog 逐个执行工具、回传结果并继续请求，直到模型给出最终回复。
+- [AgentTools.kt](AgentTools.kt) 用 Koog `ToolRegistry` 注册工具并解码 Kotlin 参数。查询工具的 Schema 由可序列化类型和 `@LLMDescription` 生成。提案使用 Koog 的 `ToolDescriptor` 声明开放的动作对象，预演和确认按动作类型校验字段，区分省略字段和显式清空。工具说明的维护依据见[工具说明参考](../../../../../../../../docs/AGENT_TOOL_PROMPT_REFERENCES.md)。
+- [WorkspaceAgentTools.kt](WorkspaceAgentTools.kt) 执行任务、安排、容量和会话查询，在本轮暂存模型提出的调整组。
 - [AgentCommands.kt](AgentCommands.kt) 将模型动作转为工作区命令。[AgentChangeProposal.kt](AgentChangeProposal.kt) 预演整组、按顶层任务生成终态差异，并在确认时重验。
-- [KoogModelTransport.kt](KoogModelTransport.kt) 接入 Koog 的 OpenAI 兼容流式客户端。去除服务发出的空文本占位符，避免工具参数分片被提前结束。[FakeModelTransport.kt](FakeModelTransport.kt) 用于调试。
+- [KoogModelTransport.kt](KoogModelTransport.kt) 通过 Koog 的 Ktor 客户端和 OkHttp 引擎接入模型，将流式增量用于界面预览，交给 Koog 单轮策略处理已完成的回复。暂时性故障由 Koog 重试当前请求，每轮合计最多三次。此处配置 HTTPS、结束状态校验、错误文案和脱敏请求预览。分片测试覆盖服务发出的空文本占位符，客户端在 Koog 合并分片前去除该占位符。[FakeModelTransport.kt](FakeModelTransport.kt) 用于离线调试。
 
 业务写入由用户确认。每个待确认任务只出一张卡，关联卡片同组提交。修订更新原组与卡片，点击确认绑定版本。取消或失败保留原请求，暂存提案随本轮完成才落库。Agent 使用本会话原话和工作区数据。
 

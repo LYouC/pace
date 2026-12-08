@@ -13,7 +13,7 @@ import com.pace.app.data.ParentArrangementsMigration
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.confirmAgentProposal
 import com.pace.app.agent.CardStatus
-import com.pace.app.agent.AgentToolRunner
+import com.pace.app.agent.AgentRuntime
 import com.pace.app.agent.FakeModelTransport
 import com.pace.app.agent.KoogModelTransport
 import com.pace.app.agent.RequestState
@@ -83,7 +83,7 @@ class AgentRecoveryTest {
     private lateinit var workbench: WorkbenchPreferences
     private lateinit var settings: ModelSettingsStore
     private lateinit var server: MockWebServer
-    private lateinit var tools: AgentToolRunner
+    private lateinit var tools: AgentRuntime
     private lateinit var client: OkHttpClient
 
     @Before
@@ -103,7 +103,7 @@ class AgentRecoveryTest {
         client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
             .retryOnConnectionFailure(false)
             .sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build()
-        tools = AgentToolRunner(KoogModelTransport(client))
+        tools = AgentRuntime(KoogModelTransport(client))
         val address = "https://127.0.0.1:${server.port}/v1"
         assertNull(settings.save(address, "pace-test", "test-key"))
     }

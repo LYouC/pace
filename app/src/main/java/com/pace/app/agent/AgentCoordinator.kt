@@ -18,7 +18,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,8 +33,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 
 private const val TurnTimeoutMillis = 120_000L
 private const val PreviewChunkLength = 1_200
@@ -45,11 +42,11 @@ internal class AgentCoordinator(
     private val workspace: Workspace,
     private val calendar: WorkspaceCalendar,
     private val workbench: WorkbenchPreferences,
-    private val transport: ModelTransport,
+    private val fakeModel: FakeModelTransport,
     private val modelSettings: ModelSettingsStore,
     val allowFake: Boolean,
     private val scope: CoroutineScope,
-    private val tools: AgentToolRunner = AgentToolRunner(),
+    private val tools: AgentRuntime = AgentRuntime(),
     private val captureModelRequests: Boolean = false,
 ) {
     val modelConfiguration = modelSettings.settings
@@ -239,7 +236,6 @@ internal class AgentCoordinator(
                 currentCoroutineContext().ensureActive()
                 val current = request ?: return@launch
                 val context = withContext(Dispatchers.Default) { context(current.focusedTaskId, current.text) }
-                val started = TimeSource.Monotonic.markNow()
                 val result = withTimeout(TurnTimeoutMillis) {
                     val credentials = modelSettings.credentials()
                     if (credentials == null && (modelConfiguration.value.hasKey || !allowFake)) {
@@ -259,15 +255,14 @@ internal class AgentCoordinator(
                         val onRequest: ((String) -> Unit)? = if (captureModelRequests) {
                             { body -> capturedModelRequest.value = ModelRequestPreview(current.sessionId, body.previewChunks()) }
                         } else null
-                        retryModel(current, started) {
-                            withContext(Dispatchers.Default) {
-                                tools.respond(
-                                    credentials, current, context, conversation,
-                                    readConversation = { before, limit -> store.earlierMessages(current.sessionId, before, limit) },
-                                    onPreview = { preview -> runningState.value = RunningTurn(current.sessionId, preview) },
-                                    onRequest = onRequest,
-                                )
-                            }
+                        withContext(Dispatchers.Default) {
+                            tools.respond(
+                                credentials, current, context, conversation,
+                                readConversation = { before, limit -> store.earlierMessages(current.sessionId, before, limit) },
+                                onPreview = { preview -> runningState.value = RunningTurn(current.sessionId, preview) },
+                                onRequest = onRequest,
+                                onRetry = { attempt -> runningState.value = RunningTurn(current.sessionId, retry = attempt) },
+                            )
                         }
                     }
                 }
@@ -300,24 +295,9 @@ internal class AgentCoordinator(
         return true
     }
 
-    private suspend fun retryModel(request: MessageRow, started: TimeMark, call: suspend () -> PreparedTurn): PreparedTurn {
-        var retries = 0
-        while (true) {
-            try {
-                return call()
-            } catch (failure: ModelFailure) {
-                if (!failure.retryable || retries >= 3) throw failure
-                val wait = maxOf(250L shl retries, failure.retryAfterMillis ?: 0L)
-                if (wait >= TurnTimeoutMillis - started.elapsedNow().inWholeMilliseconds) throw failure
-                runningState.value = RunningTurn(request.sessionId, retry = ++retries)
-                delay(wait)
-            }
-        }
-    }
-
     private suspend fun collectAnswer(request: MessageRow): String {
         val response = StringBuilder()
-        transport.stream(request.text).collect { delta ->
+        fakeModel.stream().collect { delta ->
             response.append(delta)
             runningState.value = RunningTurn(request.sessionId, response.toString())
         }

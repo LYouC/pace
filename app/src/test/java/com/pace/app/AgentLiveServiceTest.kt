@@ -2,7 +2,7 @@ package com.pace.app
 
 import com.pace.app.agent.AgentContext
 import com.pace.app.agent.AgentConversationContext
-import com.pace.app.agent.AgentToolRunner
+import com.pace.app.agent.AgentRuntime
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
 import com.pace.app.data.ModelSettings
@@ -59,7 +59,7 @@ class AgentLiveServiceTest {
         val message = MessageRow("live-test", "test", "User", text, 0, false, report.id, "Running")
         val context = AgentContext(WorkspaceView(snapshot, today), today.atTime(10, 0).atZone(ZoneId.of("Asia/Shanghai")), report.id, null, "")
         return withTimeout(120_000L) {
-            AgentToolRunner().respond(
+            AgentRuntime().respond(
                 model, message, context, AgentConversationContext(recent = listOf(message)),
                 readConversation = { _, _ -> emptyList() }, onPreview = {},
             )
