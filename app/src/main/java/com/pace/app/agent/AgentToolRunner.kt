@@ -102,7 +102,7 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
             val answer = StringBuilder()
             val calls = mutableListOf<MessagePart.Tool.Call>()
             var stop: String? = null
-            transport.stream(credentials, prompt.build(), tools, onRequest).collect { frame ->
+            transport.stream(credentials, prompt.build(), agentTools, onRequest).collect { frame ->
                 when (frame) {
                     is StreamFrame.TextDelta -> {
                         if (calls.isEmpty()) {
@@ -421,36 +421,4 @@ internal class AgentToolRunner(private val transport: KoogModelTransport = KoogM
 
     private fun JsonObject.number(key: String, default: Int) =
         (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: default
-
-    private val tools = listOf(
-        tool("findTasks", "按名称、状态筛选任务和步骤。支持分页；省略查询查看工作区。", """{"query":{"type":"string"},"status":{"type":"string","enum":["open","completed"]},"cursor":{"type":"string"}}"""),
-        tool("getTask", "按任务或步骤 ID 读取详情、所属父任务的安排、当前轮次和本会话已有的待确认方案。", """{"taskId":{"type":"string"}}""", "taskId"),
-        tool("listArrangements", "按本地日历起止日期读取安排。涵盖跨天待推进的原日期和执行范围。", """{"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"status":{"type":"string","enum":["pending","deferred","completed"]},"offset":{"type":"integer","minimum":0}}""", "from", "to"),
-        tool("readConversation", "按消息 ID 向前阅读当前会话。省略 before 从最近窗口之前开始。", """{"before":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":40}}"""),
-        tool("calculateCapacity", "计算可用时间、总估时和缺口。父任务估时已包含子步骤时由工具去重。", """{"availableMinutes":{"type":"integer","minimum":0},"tasks":{"type":"array","items":{"type":"object","properties":{"taskId":{"type":"string"},"minutes":{"type":"integer","minimum":0},"includesSteps":{"type":"boolean"}},"required":["taskId","minutes"]}}}""", "availableMinutes", "tasks"),
-        tool(
-            "proposeChange",
-            """
-            提交一个待用户确认的完整方案，所含动作一起执行，可以涉及多个任务。每个顶层任务自动汇成一张卡。
-            actions 按顺序预演；修订传 groupId 与 revision，actions 提交该组的完整新方案。
-            createTask: title, patch:{description,startDate,expectedDate}, rule, ref；同组后续可以用 ref 作为 taskId。
-            adjustTask: taskId, patch:{title,description,startDate,expectedDate}, arrangements:[{fromDate,target:{date,scope}}]。安排只接受顶层任务 ID，scope 可以写本次要推进的步骤；一次性安排传 target:null 取消。
-            split: 顶层 taskId, steps:[{title,description,ref}]。
-            setTaskDone: taskId, done。deleteTask: taskId, includeChildren。
-            updateRecurrence: taskId, rule:{frequency,weekdays,start,end}，frequency 为 daily/weekly/range，weekdays 为 1–7。
-            stopRecurrence / resumeRecurrence: 顶层 taskId。setOccurrenceDone: 任务或步骤 taskId,dueDate,done。skipOccurrence / restoreOccurrence: 顶层 taskId,dueDate。
-            组合场景可先创建、再使用临时 ref 新增步骤或排期。工具回执为待确认，用户确认后才写入。
-            """.trimIndent(),
-            """{"actions":{"type":"array","items":{"type":"object","properties":{"type":{"type":"string"}},"required":["type"],"additionalProperties":true}},"reason":{"type":"string"},"groupId":{"type":"string"},"revision":{"type":"string"}}""",
-            "actions", "reason",
-        ),
-    )
-
-    private fun tool(name: String, description: String, properties: String, vararg required: String) =
-        AgentTool(name, description, buildJsonObject {
-            put("type", "object")
-            put("properties", Json.parseToJsonElement(properties))
-            put("required", JsonArray(required.map(::JsonPrimitive)))
-            put("additionalProperties", false)
-        })
 }

@@ -236,7 +236,18 @@ class AgentProtocolTest {
             val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
             val turn = respond(runner, credentials, context)
             assertTrue(turn.proposals.isEmpty())
-            server.takeRequest()
+            val request = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+            val functions = request.getValue("tools").jsonArray
+                .map { it.jsonObject.getValue("function").jsonObject }
+                .associateBy { it.getValue("name").jsonPrimitive.content }
+            val documentedTools = setOf("getTask", "listArrangements", "readConversation", "calculateCapacity", "proposeChange")
+            assertEquals(documentedTools + "findTasks", functions.keys)
+            for (name in documentedTools) {
+                val function = functions.getValue(name)
+                assertTrue(function.getValue("description").jsonPrimitive.content.contains("示例"))
+                val properties = function.getValue("parameters").jsonObject.getValue("properties").jsonObject
+                assertTrue(properties.values.all { it.jsonObject.getValue("description").jsonPrimitive.content.isNotBlank() })
+            }
             assertEquals("report", latestToolReceipt(server).getValue("matches").jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content)
             assertEquals("false", latestToolReceipt(server).getValue("ok").jsonPrimitive.content)
             assertEquals("报告", latestToolReceipt(server).getValue("task").jsonObject.getValue("title").jsonPrimitive.content)

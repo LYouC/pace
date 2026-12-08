@@ -3,6 +3,7 @@
 - [AgentCoordinator.kt](AgentCoordinator.kt) 管理发送、取消、重试和会话隔离。
 - [AgentContext.kt](AgentContext.kt) 整理设备时间、能量、偏好和相关任务。
 - [AgentToolRunner.kt](AgentToolRunner.kt) 提供任务、安排、容量和会话查询，并暂存模型提出的调整组。模型按需调用，普通对话可直接结束。
+- [AgentToolDefinitions.kt](AgentToolDefinitions.kt) 集中维护发给模型的工具说明和参数 Schema。工具说明交代调用场景、回执和示例，参数说明记录字段含义、默认值和分页方法。编辑时对照执行和动作校验逻辑。编写依据见[工具说明参考](../../../../../../../../docs/AGENT_TOOL_PROMPT_REFERENCES.md)。
 - [AgentCommands.kt](AgentCommands.kt) 将模型动作转为工作区命令。[AgentChangeProposal.kt](AgentChangeProposal.kt) 预演整组、按顶层任务生成终态差异，并在确认时重验。
 - [KoogModelTransport.kt](KoogModelTransport.kt) 接入 Koog 的 OpenAI 兼容流式客户端。去除服务发出的空文本占位符，避免工具参数分片被提前结束。[FakeModelTransport.kt](FakeModelTransport.kt) 用于调试。
 
