@@ -224,7 +224,7 @@ internal fun AgentSheet(
                         active.draft, busy = running != null, canCancel = turn != null, onDraft = onDraft,
                         onSend = { agent.send(it) }, onCancel = agent::cancel,
                         onReturnToTurn = otherTurn?.let { { agent.select(it.sessionId) } },
-                        onContext = onContext, inline = inlineComposer, maxLines = if (inlineComposer) 2 else 3,
+                        onContext = onContext, inline = inlineComposer,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = if (inlineComposer) 6.dp else 0.dp),
                     )
                 }
@@ -313,7 +313,6 @@ private fun ChatComposer(
     onReturnToTurn: (() -> Unit)?,
     onContext: () -> Unit,
     inline: Boolean,
-    maxLines: Int,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
@@ -336,7 +335,7 @@ private fun ChatComposer(
         DetailTextInput(
             "说说你想做的事", draft, onDraft,
             modifier = if (inline) Modifier.padding(end = 50.dp) else Modifier.padding(bottom = 48.dp),
-            singleLine = false, maxLines = maxLines,
+            singleLine = false, maxLines = 4,
         )
         Row(
             Modifier.align(Alignment.BottomEnd).then(if (inline) Modifier else Modifier.fillMaxWidth()),
