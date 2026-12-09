@@ -114,6 +114,8 @@ import com.pace.app.domain.Arrangement as TaskArrangement
 import com.pace.app.domain.Importance
 import com.pace.app.domain.RepeatAction
 import com.pace.app.domain.RepeatEvent
+import com.pace.app.domain.RepeatFrequency
+import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.RepeatStatus
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskDeletionRequest
@@ -129,6 +131,8 @@ import kotlinx.coroutines.launch
 
 private val spokenDateFormat = DateTimeFormatter.ofPattern("uuuu年M月d日")
 private val compactDateFormat = DateTimeFormatter.ofPattern("uu-MM-dd")
+private val monthDayFormat = DateTimeFormatter.ofPattern("M/d")
+private val stepRowHeight = 36.dp
 
 @Stable
 internal class TaskManagement {
@@ -741,7 +745,8 @@ private fun TaskCardItem(
     }
     val rowState = if (focusedGroup && task.id == plan.focusedId) "已聚焦" else availability
     val colors = MaterialTheme.colorScheme
-    val depth = row.depth
+    val isStep = task.parentId != null
+    val rowMinHeight = if (isStep) stepRowHeight else TaskStatusTargetSize
     val branchColor = if (focusedGroup) focusOutline else colors.outlineVariant
     Column(cardModifier.then(taskCardSegment(first, last, focusedGroup, highlighted))) {
         Row(
@@ -754,7 +759,7 @@ private fun TaskCardItem(
                     staticRepeat.skipped -> "–"
                     else -> "•"
                 }
-                Box(Modifier.size(TaskStatusTargetSize), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(TaskStatusTargetSize, rowMinHeight), contentAlignment = Alignment.Center) {
                     Text(
                         marker, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clearAndSetSemantics { },
@@ -764,7 +769,7 @@ private fun TaskCardItem(
                 val checked = selection ?: task.done
                 val tint = if (locked) colors.onSurfaceVariant else colors.onPrimaryContainer
                 Box(
-                    Modifier.size(TaskStatusTargetSize).clip(RoundedCornerShape(8.dp)).toggleable(checked, enabled = !locked,
+                    Modifier.size(TaskStatusTargetSize, rowMinHeight).clip(RoundedCornerShape(8.dp)).toggleable(checked, enabled = !locked,
                         role = Role.Checkbox, onValueChange = { if (selection != null) onSelect(it) else onToggle(task, it) })
                         .semantics {
                             contentDescription = "$checkboxLabel ${task.title}"
@@ -781,20 +786,27 @@ private fun TaskCardItem(
                 }
             }
             Column(
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).then(modifier)
+                modifier = Modifier.weight(1f).heightIn(min = rowMinHeight).then(modifier)
                     .clickable { if (selection != null) onSelect(!selection) else onOpen(task) }
                     .semantics { if (rowState != null) stateDescription = rowState }
-                    .padding(vertical = if (depth == 0) 6.dp else 2.dp),
+                    .padding(vertical = if (isStep) 2.dp else 6.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         task.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurface,
-                        fontWeight = if (focusedGroup && depth == 0) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (focusedGroup && row.depth == 0) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (repeat != null && task.parentId == null) {
+                    task.importance?.let {
+                        val tint = it.labelColor()
+                        Text(it.label(), modifier = Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp), color = tint, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (repeat != null && !isStep) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             Modifier.background(colors.onPrimaryContainer.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
                                 .padding(horizontal = 4.dp),
@@ -804,6 +816,7 @@ private fun TaskCardItem(
                             Icon(Icons.Outlined.Refresh, null, Modifier.size(12.dp), tint = colors.onPrimaryContainer)
                             Text("重复", style = MaterialTheme.typography.labelSmall, color = colors.onPrimaryContainer)
                         }
+                        RepeatDates(task, repeat, today, compact = true)
                     }
                 }
                 if (parentTitle != null) {
@@ -811,12 +824,6 @@ private fun TaskCardItem(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TaskDates(task, today)
-                    if (repeat != null && task.parentId == null) RepeatDates(task, repeat, today, task.repeatSchedule?.rule?.displayLabel())
-                    task.importance?.let {
-                        val tint = it.labelColor()
-                        Text(it.label(), modifier = Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp), color = tint, style = MaterialTheme.typography.labelSmall)
-                    }
                     plan.arrangement(task)?.let { arrangement ->
                         val carried = arrangement.date < today
                         if (carried) {
@@ -843,7 +850,7 @@ private fun TaskCardItem(
             if (onDelete != null) key(today, repeat?.due) {
                 var menu by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { menu = true }) {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.height(rowMinHeight)) {
                         Icon(Icons.Outlined.MoreVert, "${task.title}的更多操作", Modifier.rotate(90f),
                             tint = colors.onSurfaceVariant)
                     }
@@ -946,8 +953,32 @@ internal fun TaskConfirmationDialog(
     )
 }
 
+private fun LocalDate.repeatSummaryDate(today: LocalDate): String =
+    if (year == today.year) format(monthDayFormat) else toString()
+
+private fun RepeatRule.summaryLabel(today: LocalDate): String = when (frequency) {
+    RepeatFrequency.Daily -> displayLabel()
+    RepeatFrequency.Weekly -> {
+        val days = weekdays.sorted()
+        val names = days.map { "一二三四五六日"[it.ordinal] }
+        if (days.size > 1 && days.last().ordinal - days.first().ordinal == days.lastIndex) {
+            "周${names.first()}至周${names.last()}"
+        } else {
+            names.joinToString("、", prefix = "周")
+        }
+    }
+    RepeatFrequency.DateRange -> if (start != null && end != null) {
+        "${start.repeatSummaryDate(today)}至${end.repeatSummaryDate(today)}每天"
+    } else {
+        displayLabel()
+    }
+}
+
 @Composable
-internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate, typeLabel: String? = "重复") {
+internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate, compact: Boolean = false) {
+    val rule = task.repeatSchedule?.rule
+    val typeLabel = if (compact) rule?.summaryLabel(today) else "重复"
+    val spokenTypeLabel = if (compact) rule?.displayLabel() else typeLabel
     val overdue = repeat.due?.takeIf { it < today && !task.done && !repeat.skipped && !repeat.stopped }
     val completion = if (repeat.due == today) "今日已完成" else "本轮已完成"
     val status = when {
@@ -959,7 +990,10 @@ internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate, typ
     }
     val nextDue = repeat.nextDue
     val ended = "重复已结束".takeIf { repeat.ended }
-    val next = nextDue?.let { "下次 $it" } ?: ended
+    val next = nextDue?.let {
+        // Keep the label and date together when the card summary wraps.
+        if (compact) "下\u2060次\u00a0${it.repeatSummaryDate(today)}" else "下次 $it"
+    } ?: ended
     if (typeLabel == null && overdue == null && status == null && next == null) return
     val colors = MaterialTheme.colorScheme
     Text(
@@ -967,7 +1001,9 @@ internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate, typ
             if (typeLabel != null) append(typeLabel)
             if (overdue != null) {
                 if (length > 0) append(" · ")
-                withStyle(SpanStyle(color = colors.error)) { append(overdue.toString()) }
+                withStyle(SpanStyle(color = colors.error)) {
+                    append(if (compact) overdue.repeatSummaryDate(today) else overdue.toString())
+                }
                 append(" 应做 · 逾期")
             } else if (status != null) {
                 if (length > 0) append(" · ")
@@ -980,7 +1016,7 @@ internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate, typ
         },
         modifier = Modifier.clearAndSetSemantics {
             text = AnnotatedString(listOfNotNull(
-                typeLabel,
+                spokenTypeLabel,
                 overdue?.let { "${it.spokenDate()}应做，逾期" } ?: status,
                 nextDue?.let { "下次应做${it.spokenDate()}" } ?: ended,
             ).joinToString("，"))
