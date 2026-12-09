@@ -29,7 +29,7 @@ internal fun WorkspaceAgentTools.registry() = ToolRegistry {
         """
         按已知 ID 读取单个任务或步骤。只有名称时，先用 findTasks 定位。修订已有提案前，用此工具读取原方案和版本。
 
-        返回 task（条目资料）及 steps（该条目下的步骤）。id、parentId、title、description 分别是条目 ID、父任务 ID、标题和说明；顶层任务的 parentId 为 null。importance 是重要度，startDate 和 expectedDate 是预计起止日期，progress 是 0–4 的进度值，progressPercent 是百分比，done 是条目完成标记，completedOn 是普通任务的完成日期（有记录时返回）。
+        返回 task（条目资料）及 steps（该条目下的步骤）。id、parentId、title、description 分别是条目 ID、父任务 ID、标题和说明；顶层任务的 parentId 为 null。importance 是重要性，showProgress 是无步骤顶层任务的「显示进度」开关，startDate 和 expectedDate 是预计起止日期，progress 是 0–4 的进度值，progressPercent 是百分比，done 是条目完成标记，completedOn 是普通任务的完成日期（有记录时返回）。
         arrangements 返回所属顶层任务的安排，每项含 taskId、date、scope（执行范围）和 deferred（是否暂移）；当天条目的 todayState 可能为 pending、completed、deferred、skipped、stopped 或 unavailable。查一个日期范围内的多个任务安排时，用 listArrangements。
         重复任务及其步骤可返回 repeatRule（含 rootId、editable 和规则字段），以及 dueDate（当前轮应做日）、nextDue、canAct、stopped、ended、skipped、completedCount 和最多 10 条 completedRounds（每条含应做日 dueDate 和实际完成日 completedOn）。steps 中有重复轮状态时也会带 canAct。
         pendingGroups 列出本会话中涉及该顶层任务的待确认方案，每组包含 groupId、revision 和完整 actions。找不到 ID 时返回 ok=false 和 reason。
@@ -115,8 +115,9 @@ private val proposalDescription =
     将用户请求或已讨论的工作区改动预演为一组待确认方案。需要一起确认的动作放在同一组，可涉及多个任务；每个受影响的顶层任务汇成一张卡。工具按 actions 顺序预演，用户确认后才写入工作区。修订前用 getTask 读取原组，传 groupId、revision 和该组的完整新动作列表。
 
     每项 action 都需要 type。已有任务使用查询返回的 taskId。同组内可用较早动作的 ref 引用新建的任务或步骤；ref 由模型起名，须唯一且不得与现有任务 ID 冲突。日期用本地 YYYY-MM-DD。
-    - createTask：必填 title。可带 patch（description、startDate、expectedDate）、rule、ref。创建的是顶层任务。
-    - adjustTask：必填 taskId。可带 patch（title、description、startDate、expectedDate）和 arrangements。patch 省略的字段保持原值；description 可用空字符串清空。startDate、expectedDate 是一次性顶层任务的预计起止日，可用 null 清除。执行安排使用 arrangements。
+    - createTask：必填 title。可带 patch（description、startDate、expectedDate、importance、showProgress）、rule、ref。创建的是顶层任务。importance 默认未设置，showProgress 默认关闭。
+    - adjustTask：必填 taskId。可带 patch（title、description、startDate、expectedDate、importance、showProgress）和 arrangements。patch 省略的字段保持原值；description 可用空字符串清空。startDate、expectedDate 是一次性顶层任务的预计起止日，可用 null 清除。执行安排使用 arrangements。
+    - importance 可用 Critical（关键）、High（优先）、Normal（常规）、Optional（可选）或 null（清除）。showProgress 用 true 开启、false 关闭，只适用于无步骤的顶层任务，开关不改变进度值。带步骤的任务自动显示汇总进度。
     - arrangements 的每项必填 target。为一次性顶层任务添加安排时，省略 fromDate 并传 target:{date,scope}（scope 可选）；移动或修改已有安排时，fromDate 用原安排日期；取消时传原 fromDate 和 target:null。安排用顶层任务 ID，scope 可写这次要推进的步骤。重复任务只支持修改当前可安排的当天条目；跳过轮次用 skipOccurrence。
     - split：必填顶层 taskId 和非空 steps。追加一级步骤；每项必填 title，可带 description、ref。
     - setTaskDone：必填 taskId、done（true 完成，false 撤销）。用于一次性任务或其步骤。

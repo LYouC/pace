@@ -498,7 +498,7 @@ internal fun TaskDetailsPage(
                 }
             }
             HorizontalDivider(Modifier.padding(top = 4.dp))
-            DetailSelector("重要性", importance, listOf(null) + Importance.entries, { it.label() }, icon = {
+            DetailSelector("重要性", importance, listOf(null) + Importance.entries, { it.displayLabel() }, icon = {
                 Icon(painterResource(R.drawable.ic_task_flag), null, Modifier.height(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }) { importance = it }
@@ -974,14 +974,6 @@ private fun ExpectedDateField(
         )
         DetailIcon(Icons.Outlined.DateRange)
     }
-}
-
-internal fun Importance?.label(): String = when (this) {
-    Importance.Critical -> "关键"
-    Importance.High -> "优先"
-    Importance.Normal -> "常规"
-    Importance.Optional -> "可选"
-    null -> "未设置"
 }
 
 @Composable

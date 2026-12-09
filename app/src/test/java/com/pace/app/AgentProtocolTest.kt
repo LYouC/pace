@@ -15,6 +15,7 @@ import com.pace.app.domain.WorkspaceView
 import com.pace.app.domain.WorkspaceDraft
 import com.pace.app.data.InMemoryWorkspace
 import com.pace.app.domain.Arrangement
+import com.pace.app.domain.Importance
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.RepeatEvent
 import com.pace.app.domain.RepeatFrequency
@@ -122,6 +123,8 @@ class AgentProtocolTest {
         )
         val invalid = listOf(
             "description" to """{"type":"adjustTask","taskId":"report","patch":{"description":42}}""",
+            "importance" to """{"type":"adjustTask","taskId":"report","patch":{"importance":"invalid"}}""",
+            "showProgress" to """{"type":"createTask","title":"复习","patch":{"showProgress":"true"}}""",
             "patch" to """{"type":"adjustTask","taskId":"report","patch":[],"arrangements":[{"fromDate":"$date","target":null}]}""",
             "scope" to """{"type":"adjustTask","taskId":"report","arrangements":[{"target":{"date":"${date.plusDays(1)}","scope":false}}]}""",
             "rule" to """{"type":"createTask","title":"复习","rule":"daily"}""",
@@ -317,6 +320,54 @@ class AgentProtocolTest {
             val receipt = latestToolReceipt(server)
             assertEquals("pending_confirmation", receipt.getValue("status").jsonPrimitive.content)
             assertEquals(1, receipt.getValue("cards").jsonArray.size)
+        }
+    }
+
+    @Test
+    fun taskImportanceAndProgressVisibilityUseTheSamePreviewAndConfirmation() = runBlocking {
+        withHttps { server, runner, credentials ->
+            val original = snapshot.copy(tasks = listOf(task.copy(progress = 2)))
+            val storage = InMemoryWorkspace(original) { date }
+            val context = AgentContext(storage.operations.read(date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
+            server.enqueue(toolReply("""{"taskId":"report"}""", "getTask"))
+            server.enqueue(toolReply("""{"actions":[
+                {"type":"adjustTask","taskId":"report","patch":{"importance":"Normal","showProgress":true}},
+                {"type":"createTask","title":"新报告","patch":{"importance":"High","showProgress":true}}
+            ],"reason":"设置任务属性"}"""))
+            server.enqueue(finalReply())
+            val proposal = respond(runner, credentials, context, "把报告设为常规，开启进度条").proposals.single()
+            val changes = proposal.tasks.associate { it.title to it.changes.lines() }
+            assertEquals(listOf("重要性 未设置 → 常规", "开启显示进度"), changes["报告"])
+            assertEquals(listOf("新建任务", "重要性 未设置 → 优先", "开启显示进度"), changes["新报告"])
+            assertEquals(original, storage.readSnapshot())
+
+            val initialRequest = Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject
+            val tool = initialRequest.getValue("tools").jsonArray.map { it.jsonObject.getValue("function").jsonObject }
+                .single { it.getValue("name").jsonPrimitive.content == "proposeChange" }
+            assertTrue(tool.getValue("description").jsonPrimitive.content.contains("importance、showProgress"))
+            val readTask = latestToolReceipt(server).getValue("task").jsonObject
+            assertEquals(JsonPrimitive(false), readTask.getValue("showProgress"))
+            assertEquals(JsonNull, readTask.getValue("importance"))
+
+            assertEquals(TaskResult.Saved, storage.operations.confirm(proposal.guard, proposal.tasks) { draft, today ->
+                AgentCommands.apply(draft, proposal.actions, proposal.date, today, proposal.version.id)
+            })
+            val updated = storage.readSnapshot().tasks.single { it.id == task.id }
+            val created = storage.readSnapshot().tasks.single { it.id != task.id }
+            assertEquals(Importance.Normal, updated.importance)
+            assertEquals(2, updated.progress)
+            assertTrue(updated.showProgress)
+            assertEquals(Importance.High, created.importance)
+            assertTrue(created.showProgress)
+
+            val actions = AgentCommands.decodeActions("""[
+                {"type":"adjustTask","taskId":"report","patch":{"importance":null}},
+                {"type":"adjustTask","taskId":"report","patch":{"showProgress":false}}
+            ]""".trimIndent())
+            val cleared = AgentCommands.apply(WorkspaceDraft(storage.readSnapshot()), actions, date, date).task(task.id)!!
+            assertEquals(null, cleared.importance)
+            assertEquals(2, cleared.progress)
+            assertFalse(cleared.showProgress)
         }
     }
 

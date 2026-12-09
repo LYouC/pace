@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pace.app.displayLabel
 import com.pace.app.domain.DetailAction
 import com.pace.app.domain.DetailActionResult
 import com.pace.app.domain.Importance
@@ -127,7 +128,7 @@ internal fun mergeTaskDetail(base: TaskDetailFields, draft: TaskDetailFields, sa
         return TaskDetailFields(
             pick("名称", base.name, draft.name, saved.name) { it },
             pick("说明", base.description, draft.description, saved.description) { it },
-            pick("重要性", base.importance, draft.importance, saved.importance) { it.label() },
+            pick("重要性", base.importance, draft.importance, saved.importance) { it.displayLabel() },
             pick("日期和重复规则", base.schedule, draft.schedule, saved.schedule, TaskScheduleDraft::label),
             pick("显示进度", base.showProgress, draft.showProgress, saved.showProgress) { if (it) "开启" else "关闭" },
             pick("步骤权重", base.weight, draft.weight, saved.weight) { it?.let { value -> BigDecimal.valueOf(value.toLong(), 2).toPlainString() } ?: "平均分配" },

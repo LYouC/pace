@@ -295,6 +295,7 @@ internal class WorkspaceAgentTools(
         put("title", task.title)
         put("description", task.description)
         put("importance", task.importance?.name)
+        put("showProgress", task.showProgress)
         put("startDate", task.expectedStart?.toString())
         put("expectedDate", task.expectedEnd?.toString())
         put("done", task.done)

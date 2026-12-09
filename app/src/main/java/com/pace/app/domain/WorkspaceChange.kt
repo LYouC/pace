@@ -55,6 +55,12 @@ internal fun describeWorkspaceChanges(before: WorkspaceSnapshot, after: Workspac
                 if (old?.description.orEmpty() != new.description) {
                     add(prefix + if (new.description.isBlank()) "清空说明" else "说明：${new.description}")
                 }
+                if (old?.importance != new.importance) {
+                    add(prefix + "重要性 ${old?.importance.displayLabel()} → ${new.importance.displayLabel()}")
+                }
+                if ((old?.showProgress ?: false) != new.showProgress) {
+                    add(prefix + if (new.showProgress) "开启显示进度" else "关闭显示进度")
+                }
                 if (old?.expectedStart != new.expectedStart) add("预计开始 ${old?.expectedStart ?: "未设置"} → ${new.expectedStart ?: "未设置"}")
                 if (old?.expectedEnd != new.expectedEnd) add("预计结束 ${old?.expectedEnd ?: "未设置"} → ${new.expectedEnd ?: "未设置"}")
                 if ((old?.done ?: false) != new.done) add(prefix + if (new.done) "标记完成" else "恢复待做")

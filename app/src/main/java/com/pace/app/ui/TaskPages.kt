@@ -801,7 +801,7 @@ private fun TaskCardItem(
                     )
                     task.importance?.let {
                         val tint = it.labelColor()
-                        Text(it.label(), modifier = Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                        Text(it.displayLabel(), modifier = Modifier.background(tint.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp), color = tint, style = MaterialTheme.typography.labelSmall)
                     }
                 }

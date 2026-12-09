@@ -1,5 +1,6 @@
 package com.pace.app.agent
 
+import com.pace.app.domain.Importance
 import com.pace.app.domain.WorkspaceDraft
 import com.pace.app.domain.InvalidTask
 import com.pace.app.domain.RepeatAction
@@ -71,15 +72,15 @@ internal object AgentCommands {
                 action.allowed("type", "title", "patch", "rule", "ref")
                 val id = stableId("$seed/create/${action.string("ref") ?: index}")
                 val patch = action.obj("patch")
-                patch?.allowed("description", "startDate", "expectedDate")
+                patch?.allowed("description", "startDate", "expectedDate", "importance", "showProgress")
                 val rule = action.obj("rule")?.toRule()
                 if (rule != null && date != currentDate) throw InvalidTask(TaskError.DateChanged)
                 validateExpectedDates(patch, rule == null)
                 current = current.edit(
                     TaskEdit(
-                        null, action.required("title"), patch?.string("description").orEmpty(), null,
+                        null, action.required("title"), patch?.string("description").orEmpty(), patch?.importance(),
                         patch?.day("startDate"), patch?.day("expectedDate"), emptyList(),
-                        newTaskId = id, repeatRule = rule,
+                        newTaskId = id, showProgress = patch?.showProgress(false) ?: false, repeatRule = rule,
                     ),
                     currentDate,
                 )
@@ -161,18 +162,25 @@ internal object AgentCommands {
     ): WorkspaceDraft {
         action.allowed("type", "taskId", "patch", "arrangements")
         val patch = action.obj("patch")
-        patch?.allowed("title", "description", "startDate", "expectedDate")
+        patch?.allowed("title", "description", "startDate", "expectedDate", "importance", "showProgress")
         validateExpectedDates(patch, task.parentId == null && !repeated)
+        if (patch?.containsKey("showProgress") == true && (task.parentId != null || snapshot.hasSteps(task))) {
+            throw ModelFailure("showProgress 只能设置在没有步骤的顶层任务上，带步骤的任务会显示汇总进度")
+        }
         val updated = patch?.let {
             task.edit(
                 title = if ("title" in patch) patch.required("title").trim() else task.title,
                 description = if ("description" in patch) patch.string("description").orEmpty() else task.description,
                 start = if ("startDate" in patch) patch.day("startDate") else task.expectedStart,
                 end = if ("expectedDate" in patch) patch.day("expectedDate") else task.expectedEnd,
+            ).copy(
+                importance = if ("importance" in patch) patch.importance() else task.importance,
+                showProgress = patch.showProgress(task.showProgress),
             )
         }
         val changed = if (updated != null && (updated.title != task.title || updated.description != task.description ||
-                    updated.expectedStart != task.expectedStart || updated.expectedEnd != task.expectedEnd)) {
+                    updated.expectedStart != task.expectedStart || updated.expectedEnd != task.expectedEnd ||
+                    updated.importance != task.importance || updated.showProgress != task.showProgress)) {
             snapshot.edit(updated, today)
         } else snapshot
         return action.array("arrangements").fold(changed) { current, edit ->
@@ -189,6 +197,14 @@ internal object AgentCommands {
             current.schedule(requireNotNull(current.task(task.id)).reference, from, to, scope, today)
         }
     }
+
+    private fun JsonObject.importance(): Importance? = string("importance")?.let { value ->
+        Importance.entries.firstOrNull { it.name == value }
+            ?: throw ModelFailure("字段 importance 需要 Critical、High、Normal、Optional 或 null")
+    }
+
+    private fun JsonObject.showProgress(default: Boolean): Boolean =
+        if ("showProgress" in this) bool("showProgress") else default
 
     private fun validateExpectedDates(patch: JsonObject?, canSetExpectedDates: Boolean) {
         if (!canSetExpectedDates && patch?.keys.orEmpty().any { it == "startDate" || it == "expectedDate" }) {
