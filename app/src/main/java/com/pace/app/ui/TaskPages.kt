@@ -51,11 +51,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -133,6 +135,7 @@ private val spokenDateFormat = DateTimeFormatter.ofPattern("uuuu年M月d日")
 private val compactDateFormat = DateTimeFormatter.ofPattern("uu-MM-dd")
 private val monthDayFormat = DateTimeFormatter.ofPattern("M/d")
 private val stepRowHeight = 36.dp
+private val taskCardLineSpacing = 4.dp
 
 @Stable
 internal class TaskManagement {
@@ -747,50 +750,57 @@ private fun TaskCardItem(
     val colors = MaterialTheme.colorScheme
     val isStep = task.parentId != null
     val rowMinHeight = if (isStep) stepRowHeight else TaskStatusTargetSize
+    val hasSteps = !isStep && tree.hasSteps(task)
+    val showProgress = selection == null && !isStep && (hasSteps || task.showProgress)
+    val verticalPadding = if (isStep) 2.dp else 6.dp
+    val lineArrangement = Arrangement.spacedBy(if (isStep) 0.dp else taskCardLineSpacing, Alignment.CenterVertically)
     val branchColor = if (focusedGroup) focusOutline else colors.outlineVariant
-    Column(cardModifier.then(taskCardSegment(first, last, focusedGroup, highlighted))) {
-        Row(
-            Modifier.fillMaxWidth().taskCardBranch(row, branchColor).padding(start = row.startPadding, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (staticRepeat != null) {
-                val marker = when {
-                    staticRepeat.stopped -> "‖"
-                    staticRepeat.skipped -> "–"
-                    else -> "•"
-                }
-                Box(Modifier.size(TaskStatusTargetSize, rowMinHeight), contentAlignment = Alignment.Center) {
-                    Text(
-                        marker, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clearAndSetSemantics { },
-                    )
-                }
-            } else {
-                val checked = selection ?: task.done
-                val tint = if (locked) colors.onSurfaceVariant else colors.onPrimaryContainer
-                Box(
-                    Modifier.size(TaskStatusTargetSize, rowMinHeight).clip(RoundedCornerShape(8.dp)).toggleable(checked, enabled = !locked,
-                        role = Role.Checkbox, onValueChange = { if (selection != null) onSelect(it) else onToggle(task, it) })
-                        .semantics {
-                            contentDescription = "$checkboxLabel ${task.title}"
-                            if (locked) {
-                                stateDescription = if (tree.hasCompletedAncestor(task)) "已完成，请先恢复上级" else "该轮已完成"
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(TaskStatusMarkSize).border(1.5.dp, tint, RoundedCornerShape(3.dp)),
-                        contentAlignment = Alignment.Center) {
-                        if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = tint)
-                    }
+    Row(
+        cardModifier.then(taskCardSegment(first, last, focusedGroup, highlighted))
+            .taskCardBranch(row, branchColor, statusTopAligned = showProgress)
+            .padding(start = row.startPadding, end = 4.dp),
+        verticalAlignment = if (showProgress) Alignment.Top else Alignment.CenterVertically,
+    ) {
+        if (staticRepeat != null) {
+            val marker = when {
+                staticRepeat.stopped -> "‖"
+                staticRepeat.skipped -> "–"
+                else -> "•"
+            }
+            Box(Modifier.size(TaskStatusTargetSize, rowMinHeight), contentAlignment = Alignment.Center) {
+                Text(
+                    marker, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+            }
+        } else {
+            val checked = selection ?: task.done
+            val tint = if (locked) colors.onSurfaceVariant else colors.onPrimaryContainer
+            Box(
+                Modifier.size(TaskStatusTargetSize, rowMinHeight).clip(RoundedCornerShape(8.dp)).toggleable(checked, enabled = !locked,
+                    role = Role.Checkbox, onValueChange = { if (selection != null) onSelect(it) else onToggle(task, it) })
+                    .semantics {
+                        contentDescription = "$checkboxLabel ${task.title}"
+                        if (locked) {
+                            stateDescription = if (tree.hasCompletedAncestor(task)) "已完成，请先恢复上级" else "该轮已完成"
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(TaskStatusMarkSize).border(1.5.dp, tint, RoundedCornerShape(3.dp)),
+                    contentAlignment = Alignment.Center) {
+                    if (checked) Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = tint)
                 }
             }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = lineArrangement) {
             Column(
-                modifier = Modifier.weight(1f).heightIn(min = rowMinHeight).then(modifier)
+                modifier = Modifier.fillMaxWidth().heightIn(min = if (showProgress) 0.dp else rowMinHeight)
+                    .then(modifier)
                     .clickable { if (selection != null) onSelect(!selection) else onOpen(task) }
                     .semantics { if (rowState != null) stateDescription = rowState }
-                    .padding(vertical = if (isStep) 2.dp else 6.dp),
-                verticalArrangement = Arrangement.Center,
+                    .padding(top = verticalPadding, bottom = if (showProgress) 0.dp else verticalPadding),
+                verticalArrangement = lineArrangement,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -822,96 +832,67 @@ private fun TaskCardItem(
                 if (parentTitle != null) {
                     Text("上级 $parentTitle", style = MaterialTheme.typography.bodySmall)
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TaskDates(task, today)
-                    plan.arrangement(task)?.let { arrangement ->
-                        val carried = arrangement.date < today
-                        if (carried) {
-                            val tint = carriedArrangementColor
-                            Text(
-                                "${arrangement.date.monthValue}月${arrangement.date.dayOfMonth}日排入",
-                                modifier = Modifier.background(tint.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 5.dp)
-                                    .clearAndSetSemantics { text = AnnotatedString("${arrangement.date.spokenDate()}排入待推进") },
-                                color = tint, style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                        val scope = when {
-                            arrangement.deferred && arrangement.scope == task.title -> "已暂移"
-                            arrangement.deferred -> arrangement.scopeLabel(today)
-                            arrangement.scope == task.title && repeat == null && !carried -> "今日"
-                            arrangement.scope == task.title -> null
-                            else -> arrangement.scope
-                        } ?: return@let
-                        Text(scope, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                TaskScheduleSummary(task, today, repeat, plan.arrangement(task))
             }
-            if (onDelete != null) key(today, repeat?.due) {
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.height(rowMinHeight)) {
-                        Icon(Icons.Outlined.MoreVert, "${task.title}的更多操作", Modifier.rotate(90f),
-                            tint = colors.onSurfaceVariant)
-                    }
-                    DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("编辑$kind") },
-                            onClick = { menu = false; onOpen(task) },
-                        )
-                        plan.actions(task).forEach { action ->
-                            DropdownMenuItem(
-                                text = { Text(action.label(task.id == plan.focusedId, plan.willShowInRecent(task))) },
-                                onClick = {
-                                    menu = false
-                                    onTodayAction(task, action)
-                                },
-                            )
+            if (showProgress) {
+                TaskProgressRow(task.title, tree.percent(task), Modifier.padding(bottom = verticalPadding)) {
+                    if (repeat?.canAct != false && !hasSteps) {
+                        key(today, repeat?.due) {
+                            ProgressStageMenu(task.title, task.progress, compact = true) { onProgress(task, it) }
                         }
-                        if (repeat != null && task.parentId == null) {
-                            if (!task.done && repeat.due == today && repeat.canAct) {
-                                DropdownMenuItem(
-                                    text = { Text("跳过今天") },
-                                    onClick = { menu = false; onRepeatAction(task, RepeatAction.Skip) },
-                                )
-                            } else if (repeat.directlySkipped && !repeat.stopped) {
-                                DropdownMenuItem(
-                                    text = { Text("撤销跳过") },
-                                    onClick = { menu = false; onRepeatAction(task, RepeatAction.UndoSkip) },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("查看完成记录") },
-                                onClick = { menu = false; onShowHistory(task) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (repeat.stopped) "恢复重复" else "停止重复") },
-                                onClick = {
-                                    menu = false
-                                    if (repeat.stopped) onRepeatAction(task, RepeatAction.Resume) else confirmStop = true
-                                },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text("删除$kind", color = MaterialTheme.colorScheme.error) },
-                            onClick = { menu = false; onDelete() },
-                        )
                     }
                 }
             }
         }
-        if (selection == null && task.parentId == null) {
-            val hasSteps = tree.hasSteps(task)
-            if (hasSteps || task.showProgress) {
-                val progressBranch = if (row.hasVisibleChildren) {
-                    Modifier.taskCardBranchBelowRoot(branchColor)
-                } else Modifier
-                TaskProgressRow(task.title, tree.percent(task), progressBranch.padding(start = TaskStatusTargetSize, end = 12.dp, bottom = 8.dp)) {
-                    if (repeat?.canAct != false && !hasSteps) {
-                        key(today, repeat?.due) {
-                            ProgressStageMenu(task.title, task.progress) { onProgress(task, it) }
-                        }
+        if (onDelete != null) key(today, repeat?.due) {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.height(rowMinHeight)) {
+                    Icon(Icons.Outlined.MoreVert, "${task.title}的更多操作", Modifier.rotate(90f),
+                        tint = colors.onSurfaceVariant)
+                }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("编辑$kind") },
+                        onClick = { menu = false; onOpen(task) },
+                    )
+                    plan.actions(task).forEach { action ->
+                        DropdownMenuItem(
+                            text = { Text(action.label(task.id == plan.focusedId, plan.willShowInRecent(task))) },
+                            onClick = {
+                                menu = false
+                                onTodayAction(task, action)
+                            },
+                        )
                     }
+                    if (repeat != null && task.parentId == null) {
+                        if (!task.done && repeat.due == today && repeat.canAct) {
+                            DropdownMenuItem(
+                                text = { Text("跳过今天") },
+                                onClick = { menu = false; onRepeatAction(task, RepeatAction.Skip) },
+                            )
+                        } else if (repeat.directlySkipped && !repeat.stopped) {
+                            DropdownMenuItem(
+                                text = { Text("撤销跳过") },
+                                onClick = { menu = false; onRepeatAction(task, RepeatAction.UndoSkip) },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("查看完成记录") },
+                            onClick = { menu = false; onShowHistory(task) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (repeat.stopped) "恢复重复" else "停止重复") },
+                            onClick = {
+                                menu = false
+                                if (repeat.stopped) onRepeatAction(task, RepeatAction.Resume) else confirmStop = true
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("删除$kind", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; onDelete() },
+                    )
                 }
             }
         }
@@ -1072,6 +1053,37 @@ internal fun TaskArrangement.scopeLabel(today: LocalDate): String = when {
 internal fun LocalDate.spokenDate(): String = format(spokenDateFormat)
 
 @Composable
+private fun TaskScheduleSummary(task: Task, today: LocalDate, repeat: RepeatStatus?, arrangement: TaskArrangement?) {
+    val carriedDate = arrangement?.date?.takeIf { it < today }
+    val scope = arrangement?.let {
+        when {
+            it.deferred && it.scope == task.title -> "已暂移"
+            it.deferred -> it.scopeLabel(today)
+            it.scope == task.title && repeat == null && carriedDate == null -> "今日"
+            it.scope == task.title -> null
+            else -> it.scope
+        }
+    }
+    if (task.expectedStart == null && task.expectedEnd == null && carriedDate == null && scope == null) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TaskDates(task, today)
+        if (carriedDate != null) {
+            val tint = carriedArrangementColor
+            Text(
+                "${carriedDate.monthValue}月${carriedDate.dayOfMonth}日排入",
+                modifier = Modifier.background(tint.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp)
+                    .clearAndSetSemantics { text = AnnotatedString("${carriedDate.spokenDate()}排入待推进") },
+                color = tint, style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        if (scope != null) {
+            Text(scope, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 private fun TaskDates(task: Task, today: LocalDate) {
     val start = task.expectedStart ?: task.expectedEnd ?: return
     val end = task.expectedEnd ?: start
@@ -1107,9 +1119,9 @@ private fun Modifier.taskProgressSemantics(title: String, percent: Int) = semant
 }
 
 @Composable
-internal fun ProgressStageMenu(title: String, progress: Int, onChange: (Int) -> Unit) = ChoiceMenu(
+internal fun ProgressStageMenu(title: String, progress: Int, compact: Boolean = false, onChange: (Int) -> Unit) = ChoiceMenu(
     progress, progressLabels.indices.toList(), { progressLabels[it] },
-    accessibilityLabel = progressName(title, "进度档位"), outlined = false, onChange = onChange,
+    accessibilityLabel = progressName(title, "进度档位"), outlined = false, compact = compact, onChange = onChange,
 )
 
 @Composable
@@ -1222,6 +1234,7 @@ internal fun <T> ChoiceMenu(
     accessibilityLabel: String? = null,
     alignEnd: Boolean = false,
     outlined: Boolean = true,
+    compact: Boolean = false,
     onChange: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1232,25 +1245,30 @@ internal fun <T> ChoiceMenu(
     }
     val labelSemantics = if (accessibilityLabel == null) Modifier else Modifier.clearAndSetSemantics { }
     Box {
-        OutlinedButton(
-            onClick = { expanded = true },
-            modifier = modifier.then(buttonSemantics),
-            shape = RoundedCornerShape(6.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            border = if (outlined && indicatorColor == null) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
-            colors = if (indicatorColor == null) ButtonDefaults.outlinedButtonColors()
-                else ButtonDefaults.outlinedButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
+        CompositionLocalProvider(
+            LocalMinimumInteractiveComponentSize provides
+                if (compact) 0.dp else LocalMinimumInteractiveComponentSize.current,
         ) {
-            if (indicatorColor != null) {
-                Box(Modifier.size(8.dp).background(indicatorColor, CircleShape))
-                Spacer(Modifier.size(8.dp))
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = modifier.then(if (compact) Modifier.heightIn(min = 16.dp) else Modifier).then(buttonSemantics),
+                shape = RoundedCornerShape(6.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = if (compact) 0.dp else 4.dp),
+                border = if (outlined && indicatorColor == null) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
+                colors = if (indicatorColor == null) ButtonDefaults.outlinedButtonColors()
+                    else ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+            ) {
+                if (indicatorColor != null) {
+                    Box(Modifier.size(8.dp).background(indicatorColor, CircleShape))
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(currentLabel, modifier = Modifier.weight(1f, fill = alignEnd).then(labelSemantics),
+                    style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
             }
-            Text(currentLabel, modifier = Modifier.weight(1f, fill = alignEnd).then(labelSemantics),
-                style = MaterialTheme.typography.labelMedium)
-            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->

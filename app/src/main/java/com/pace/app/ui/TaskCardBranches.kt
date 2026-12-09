@@ -74,12 +74,12 @@ internal fun DrawScope.drawBranchToChild(color: Color, parentX: Float, endX: Flo
     }
 }
 
-internal fun DrawScope.drawBranchFromParent(color: Color, x: Float, iconSize: Dp) {
-    val start = center.y + (iconSize / 2 + 3.dp).toPx()
+internal fun DrawScope.drawBranchFromParent(color: Color, x: Float, iconSize: Dp, markerCenterY: Float = center.y) {
+    val start = markerCenterY + (iconSize / 2 + 3.dp).toPx()
     drawLine(color, Offset(x, start), Offset(x, size.height), 1.dp.toPx())
 }
 
-internal fun Modifier.taskCardBranch(row: TaskCardRow, color: Color): Modifier = drawBehind {
+internal fun Modifier.taskCardBranch(row: TaskCardRow, color: Color, statusTopAligned: Boolean): Modifier = drawBehind {
     val stroke = 1.dp.toPx()
     val nodeX = branchX(row.depth)
     val markerGap = (TaskStatusMarkSize / 2 + 3.dp).toPx()
@@ -96,11 +96,7 @@ internal fun Modifier.taskCardBranch(row: TaskCardRow, color: Color): Modifier =
         drawBranchToChild(color, branchX(parentLane), nodeX - direction * markerGap, parentLane in row.continuingLanes)
     }
     if (row.hasVisibleChildren) {
-        drawBranchFromParent(color, nodeX, TaskStatusMarkSize)
+        val markerCenterY = if (statusTopAligned) (TaskStatusTargetSize / 2).toPx() else center.y
+        drawBranchFromParent(color, nodeX, TaskStatusMarkSize, markerCenterY)
     }
-}
-
-internal fun Modifier.taskCardBranchBelowRoot(color: Color): Modifier = drawBehind {
-    val x = branchX(0)
-    drawLine(color, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
 }
