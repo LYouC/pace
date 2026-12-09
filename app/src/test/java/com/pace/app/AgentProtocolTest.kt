@@ -6,6 +6,8 @@ import com.pace.app.agent.AgentContext
 import com.pace.app.agent.AgentRuntime
 import com.pace.app.agent.ModelFailure
 import com.pace.app.agent.KoogModelTransport
+import com.pace.app.agent.ReplyActivity
+import com.pace.app.agent.ReplyPreview
 import com.pace.app.data.CardRow
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
@@ -248,9 +250,14 @@ class AgentProtocolTest {
     fun plainConversationEndsWithoutToolSubmission() = runBlocking {
         withHttps { server, runner, credentials ->
             server.enqueue(finalReply())
-            val turn = respond(runner, credentials, AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, ""))
+            val previews = mutableListOf<ReplyPreview>()
+            val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
+            val turn = respond(runner, credentials, context, onPreview = { previews.add(it) })
             assertEquals("先整理已有材料。", turn.text)
             assertTrue(turn.proposals.isEmpty())
+            assertEquals(ReplyActivity.Waiting, previews.first().activity)
+            assertTrue(previews.all { it.reasoning.isEmpty() })
+            assertEquals(ReplyActivity.Writing(turn.text), previews.last().activity)
             assertEquals(1, server.requestCount)
             val request = server.takeRequest()
             assertEquals("/v1/chat/completions", request.url.encodedPath)
@@ -434,7 +441,11 @@ class AgentProtocolTest {
             val configured = credentials.copy(settings = credentials.settings.copy(reasoningEffort = effort))
             val proposalArgs = JsonPrimitive("""{"actions":[$proposal],"reason":"整理报告"}""")
             val taskArgs = JsonPrimitive("""{"taskId":"report"}""")
-            server.enqueue(sse(frame(
+            server.enqueue(sse(
+                frame("""{"reasoning_content":"先核对","content":""}""", null),
+                frame("""{"reasoning_content":" ","reasoning":" "}""", null),
+                frame("""{"reasoning":"现有安排。"}""", null),
+                frame(
                 """
                 {"content":"正在核对","tool_calls":[
                   {"index":0,"id":"proposal","type":"function","function":{"name":"proposeChange","arguments":$proposalArgs}},
@@ -442,13 +453,25 @@ class AgentProtocolTest {
                 ]}
                 """.trimIndent(), "tool_calls",
             )))
-            server.enqueue(MockResponse.Builder().code(503).build())
-            server.enqueue(finalReply())
+            server.enqueue(MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+                .body("data: ${frame("""{"reasoning_content":"本次连接中断"}""", null)}\n\n").build())
+            server.enqueue(sse(
+                frame("""{"reasoning":"现在整理。"}""", null),
+                frame("""{"content":"先整理已有材料。"}""", "stop"),
+            ))
 
             val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
-            val turn = respond(runner, configured, context)
+            val previews = mutableListOf<ReplyPreview>()
+            val turn = respond(runner, configured, context, onPreview = { previews.add(it) })
 
             assertEquals("先整理已有材料。", turn.text)
+            val firstReasoning = "先核对 现有安排。"
+            assertTrue(ReplyPreview(ReplyActivity.Thinking, "先核对") in previews)
+            assertTrue(ReplyPreview(ReplyActivity.UsingTools, firstReasoning) in previews)
+            assertTrue(previews.any { it.reasoning.contains("本次连接中断") })
+            assertEquals(ReplyPreview(ReplyActivity.Retrying(1), firstReasoning),
+                previews.single { it.activity is ReplyActivity.Retrying })
+            assertEquals(ReplyPreview(ReplyActivity.Writing(turn.text), "$firstReasoning\n\n现在整理。"), previews.last())
             val proposalVersion = turn.proposals.single().version
             assertEquals(3, server.requestCount)
             val initial = Json.parseToJsonElement(requireNotNull(server.takeRequest().body).utf8()).jsonObject
@@ -457,6 +480,7 @@ class AgentProtocolTest {
             val firstFollowup = requireNotNull(server.takeRequest().body).utf8()
             val retriedFollowup = requireNotNull(server.takeRequest().body).utf8()
             assertEquals(firstFollowup, retriedFollowup)
+            assertFalse(firstReasoning in firstFollowup)
             val followup = Json.parseToJsonElement(retriedFollowup).jsonObject
             assertEquals(JsonPrimitive(effort), followup["reasoning_effort"])
             assertFalse("thinking" in followup)
@@ -509,10 +533,11 @@ class AgentProtocolTest {
         runner: AgentRuntime, credentials: ModelCredentials,
         context: AgentContext,
         text: String = "帮我优化今天的安排",
+        onPreview: (ReplyPreview) -> Unit = {},
     ): com.pace.app.agent.PreparedTurn {
         val message = MessageRow("run", "session", "User", text, 0, false, null, "Running")
         return runner.respond(credentials, message, context,
-            AgentConversationContext(recent = listOf(message)), { _, _ -> emptyList() }, {})
+            AgentConversationContext(recent = listOf(message)), { _, _ -> emptyList() }, onPreview)
     }
 
     private fun latestToolReceipt(server: MockWebServer): JsonObject {

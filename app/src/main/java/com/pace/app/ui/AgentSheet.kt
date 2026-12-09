@@ -3,6 +3,7 @@ package com.pace.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,17 +25,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -63,11 +70,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -78,6 +87,8 @@ import com.pace.app.R
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.MessageRole
+import com.pace.app.agent.ReplyActivity
+import com.pace.app.agent.ReplyPreview
 import com.pace.app.agent.RequestState
 import com.pace.app.agent.ProposalVersion
 import com.pace.app.data.CardRow
@@ -202,8 +213,8 @@ internal fun AgentSheet(
                             }
                         }
                         if (turn != null) {
-                            item {
-                                Text(turn.preview.ifBlank { if (turn.retry > 0) "正在重试（${turn.retry}/3）" else "正在生成" })
+                            item(key = "agent-running-${turn.id}") {
+                                LiveAgentReply(turn.reply)
                             }
                         }
                         if (error != null) {
@@ -280,6 +291,81 @@ internal fun AgentSheet(
             },
             confirmButton = { TextButton(onClick = { contextSessionId = null }) { Text("关闭") } },
         )
+    }
+}
+
+@Composable
+private fun LiveAgentReply(reply: ReplyPreview) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val hasReasoning = reply.reasoning.isNotBlank()
+    val status = when (val activity = reply.activity) {
+        ReplyActivity.Waiting -> "正在等待回复"
+        ReplyActivity.Thinking -> "正在思考"
+        ReplyActivity.UsingTools -> "正在处理工具请求"
+        is ReplyActivity.Retrying -> "正在重试（${activity.attempt}/3）"
+        is ReplyActivity.Writing -> null
+    }
+    val label = when {
+        !hasReasoning -> status
+        status == null || reply.activity == ReplyActivity.Thinking -> "思考"
+        else -> "思考 · $status"
+    }
+    val tone = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (label != null) {
+            val action = if (hasReasoning) {
+                Modifier.clickable(role = Role.Button) { expanded = !expanded }.semantics {
+                    stateDescription = if (expanded) "已展开" else "已折叠"
+                }
+            } else Modifier
+            Row(
+                action.fillMaxWidth().heightIn(min = if (hasReasoning) 48.dp else 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (status != null) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp).clearAndSetSemantics {},
+                        color = tone,
+                        strokeWidth = 2.dp,
+                    )
+                }
+                Text(
+                    label,
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    color = tone,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                if (hasReasoning) {
+                    Icon(
+                        if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = tone,
+                    )
+                }
+            }
+        }
+        if (hasReasoning && expanded) {
+            val bringIntoView = remember { BringIntoViewRequester() }
+            LaunchedEffect(bringIntoView) { bringIntoView.bringIntoView() }
+            Surface(
+                Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                SelectionContainer(
+                    Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState()).padding(10.dp),
+                ) {
+                    Text(reply.reasoning, color = tone, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        val writing = reply.activity as? ReplyActivity.Writing
+        if (writing != null) {
+            SelectionContainer {
+                Text(writing.text, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }
 

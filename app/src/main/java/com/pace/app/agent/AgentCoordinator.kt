@@ -242,7 +242,7 @@ internal class AgentCoordinator(
                         throw TurnFailure("无法读取模型配置，请重新保存 API Key")
                     }
                     if (credentials == null) {
-                        val text = collectAnswer(current)
+                        val text = collectAnswer()
                         val proposal = if (current.optimize) context.demoProposal()?.let { (actions, reason) ->
                             AgentChangeProposal.preview(
                                 context.workspace, actions,
@@ -259,9 +259,8 @@ internal class AgentCoordinator(
                             tools.respond(
                                 credentials, current, context, conversation,
                                 readConversation = { before, limit -> store.earlierMessages(current.sessionId, before, limit) },
-                                onPreview = { preview -> runningState.value = RunningTurn(current.sessionId, preview) },
+                                onPreview = ::showReply,
                                 onRequest = onRequest,
-                                onRetry = { attempt -> runningState.value = RunningTurn(current.sessionId, retry = attempt) },
                             )
                         }
                     }
@@ -295,11 +294,15 @@ internal class AgentCoordinator(
         return true
     }
 
-    private suspend fun collectAnswer(request: MessageRow): String {
+    private fun showReply(reply: ReplyPreview) {
+        runningState.update { it?.copy(reply = reply) }
+    }
+
+    private suspend fun collectAnswer(): String {
         val response = StringBuilder()
         fakeModel.stream().collect { delta ->
             response.append(delta)
-            runningState.value = RunningTurn(request.sessionId, response.toString())
+            showReply(ReplyPreview(ReplyActivity.Writing(response.toString())))
         }
         return response.toString()
     }

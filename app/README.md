@@ -45,4 +45,4 @@ GitHub 运行器用 Gradle 初始化脚本指定 Maven Central、Google Maven �
 
 真实服务从「设置 → 模型设置」配置。显式设置 `PACE_TEST_LIVE_AGENT=1` 后可运行 `AgentLiveServiceTest`，它使用 Git 忽略的 `.env.agent.local` 和虚构任务验证普通问答与成组提案。模型设置位于应用私有偏好。需要覆盖数据库或清除应用数据的测试使用独立测试机。
 
-本地用 `AgentProtocolTest` 通过 HTTPS 模型桩验证 Koog 生成的工具 Schema、流式调用和请求重试。在隔离 API 37 模拟器上以 `com.pace.app.AgentRecoveryTest` 限定设备测试，核对取消、恢复和提案确认。
+本地用 `AgentProtocolTest` 通过 HTTPS 模型桩验证 Koog 生成的工具 Schema、任务字段预演、思考分片和请求重试。在隔离 API 37 模拟器上以 `com.pace.app.AgentRecoveryTest` 限定设备测试，核对思考栏折叠与展开、取消后的清理、恢复和提案确认。

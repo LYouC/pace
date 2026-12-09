@@ -91,11 +91,8 @@ internal class KoogModelTransport(
         var reasoningTokens: Int? = null
         var hasReasoningContent = false
         executor(
-            credentials, onPreview = {}, onRequest = null, onRetry = {},
-            retryRequests = false,
-            onReasoning = { tokens ->
-                if (tokens == null) hasReasoningContent = true else reasoningTokens = tokens
-            },
+            credentials, onPreview = { if (it.reasoning.isNotBlank()) hasReasoningContent = true }, onRequest = null,
+            retryRequests = false, onReasoningTokens = { reasoningTokens = it },
         ).use { executor ->
             val start = TimeSource.Monotonic.markNow()
             val response = executor.execute(prompt, credentials.requestModel(), tools = emptyList())
@@ -110,11 +107,10 @@ internal class KoogModelTransport(
 
     fun executor(
         credentials: ModelCredentials,
-        onPreview: (String) -> Unit,
+        onPreview: (ReplyPreview) -> Unit,
         onRequest: ((String) -> Unit)?,
-        onRetry: (Int) -> Unit,
         retryRequests: Boolean = true,
-        onReasoning: ((Int?) -> Unit)? = null,
+        onReasoningTokens: ((Int) -> Unit)? = null,
     ): MultiLLMPromptExecutor {
         val address = credentials.settings.address.toHttpUrl()
         val target = if (address.encodedPath.trimEnd('/').endsWith("/chat/completions")) address
@@ -152,7 +148,27 @@ internal class KoogModelTransport(
         )
         var lastFailure: ModelFailure? = null
         var retryCount = 0
-        val streamingClient = object : PaceOpenAiClient(settings, httpClient, onReasoning) {
+        // Koog decodes SSE chunks upstream of its stream frame collector.
+        val previewLock = Any()
+        var completedReasoning = ""
+        var preview = ReplyPreview()
+        fun publish(update: (ReplyPreview) -> ReplyPreview?) = synchronized(previewLock) {
+            update(preview)?.let {
+                preview = it
+                onPreview(it)
+            }
+        }
+        val streamingClient = object : PaceOpenAiClient(settings, httpClient, onReasoningTokens, { delta ->
+            publish { current ->
+                val separator = if (current.reasoning.isNotEmpty() && current.reasoning.length == completedReasoning.length) "\n\n" else ""
+                val reasoning = current.reasoning + separator + delta
+                val activity = when (current.activity) {
+                    is ReplyActivity.Writing, ReplyActivity.UsingTools -> current.activity
+                    else -> if (reasoning.isNotBlank()) ReplyActivity.Thinking else current.activity
+                }
+                ReplyPreview(activity, reasoning)
+            }
+        }) {
             override fun close() {
                 super.close()
                 ktor.close()
@@ -160,7 +176,12 @@ internal class KoogModelTransport(
 
             override suspend fun execute(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>) = try {
                 retryAfter = null
-                readResponse(this, prompt, model, tools, onPreview)
+                publish { if (it.activity is ReplyActivity.Retrying) null else it.copy(activity = ReplyActivity.Waiting) }
+                readResponse(this, prompt, model, tools) { activity ->
+                    publish { it.copy(activity = activity) }
+                }.also {
+                    synchronized(previewLock) { completedReasoning = preview.reasoning }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -178,7 +199,7 @@ internal class KoogModelTransport(
                     retryCount < 3 && lastFailure?.retryable == true
                 }),
                 retryAfterExtractor = {
-                    onRetry(++retryCount)
+                    publish { ReplyPreview(ReplyActivity.Retrying(++retryCount), completedReasoning) }
                     lastFailure?.retryAfterMillis?.milliseconds
                 },
             ),
@@ -193,7 +214,7 @@ internal class KoogModelTransport(
         prompt: Prompt,
         model: LLModel,
         tools: List<ToolDescriptor>,
-        onPreview: (String) -> Unit,
+        onActivity: (ReplyActivity) -> Unit,
     ): Message.Assistant {
         val frames = mutableListOf<StreamFrame>()
         val preview = StringBuilder()
@@ -202,11 +223,11 @@ internal class KoogModelTransport(
             when (frame) {
                 is StreamFrame.TextDelta -> if (!hasToolCall) {
                     preview.append(frame.text)
-                    onPreview(preview.toString())
+                    if (preview.isNotBlank()) onActivity(ReplyActivity.Writing(preview.toString()))
                 }
                 is StreamFrame.ToolCallDelta -> if (!hasToolCall) {
                     hasToolCall = true
-                    onPreview("")
+                    onActivity(ReplyActivity.UsingTools)
                 }
                 is StreamFrame.ToolCallComplete -> {
                     if (frame.id.isNullOrBlank()) throw ModelFailure("工具调用缺少标识")
@@ -257,26 +278,24 @@ internal class KoogModelTransport(
 private open class PaceOpenAiClient(
     settings: OpenAIClientSettings,
     httpClient: KoogHttpClient,
-    private val onReasoning: ((Int?) -> Unit)?,
+    private val onReasoningTokens: ((Int) -> Unit)?,
+    private val onReasoningDelta: (String) -> Unit,
 ) : OpenAILLMClient(
     settings = settings,
     httpClient = httpClient,
 ) {
     override fun decodeStreamingResponse(data: String): OpenAIChatCompletionStreamResponse {
         val response = super.decodeStreamingResponse(data)
-        val observe = onReasoning ?: return response
-        response.usage?.completionTokensDetails?.reasoningTokens?.let(observe)
+        response.usage?.completionTokensDetails?.reasoningTokens?.let { onReasoningTokens?.invoke(it) }
         // Koog 1.0 does not expose the reasoning deltas of compatible Chat Completions APIs.
         if (response.choices.isNotEmpty()) {
             val chunk = Json.parseToJsonElement(data) as? JsonObject
             val first = (chunk?.get("choices") as? JsonArray)?.firstOrNull() as? JsonObject
             val delta = first?.get("delta") as? JsonObject
-            if (listOf("reasoning_content", "reasoning").any { field ->
-                    (delta?.get(field) as? JsonPrimitive)?.let { it.isString && it.content.isNotBlank() } == true
-                }
-            ) {
-                observe(null)
+            val reasoning = listOf("reasoning_content", "reasoning").firstNotNullOfOrNull { field ->
+                (delta?.get(field) as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content
             }
+            reasoning?.let(onReasoningDelta)
         }
         return response
     }

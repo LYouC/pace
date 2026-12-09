@@ -19,9 +19,8 @@ internal class AgentRuntime(private val transport: KoogModelTransport = KoogMode
         context: AgentContext,
         conversation: AgentConversationContext,
         readConversation: suspend (String, Int) -> List<MessageRow>,
-        onPreview: (String) -> Unit,
+        onPreview: (ReplyPreview) -> Unit = {},
         onRequest: ((String) -> Unit)? = null,
-        onRetry: (Int) -> Unit = {},
     ): PreparedTurn {
         val prompt = prompt(request.id, credentials.requestParams()) {
             system(systemPrompt(context, conversation))
@@ -30,7 +29,7 @@ internal class AgentRuntime(private val transport: KoogModelTransport = KoogMode
             }
         }
         val tools = WorkspaceAgentTools(request.id, context, conversation, readConversation)
-        return transport.executor(credentials, onPreview, onRequest, onRetry).use { executor ->
+        return transport.executor(credentials, onPreview, onRequest).use { executor ->
             val agent = AIAgent(
                 promptExecutor = executor,
                 // Start, up to 24 requests and 23 tool batches, then finish.

@@ -1,8 +1,14 @@
 package com.pace.app
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
+import android.graphics.Rect
+import android.os.ParcelFileDescriptor
 import android.util.Base64
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,11 +22,13 @@ import com.pace.app.agent.CardStatus
 import com.pace.app.agent.AgentRuntime
 import com.pace.app.agent.FakeModelTransport
 import com.pace.app.agent.KoogModelTransport
+import com.pace.app.agent.ReplyActivity
 import com.pace.app.agent.RequestState
 import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.PaceDatabase
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
+import com.pace.app.data.ThemeMode
 import com.pace.app.domain.Workspace
 import com.pace.app.domain.TodayAction
 import com.pace.app.data.WorkbenchPreferences
@@ -28,6 +36,8 @@ import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.WorkspaceCalendar
+import com.pace.app.ui.AgentSheet
+import com.pace.app.ui.PaceTheme
 import java.net.InetAddress
 import java.net.Proxy
 import java.time.Clock
@@ -35,6 +45,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
@@ -42,20 +53,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import mockwebserver3.MockResponse
+import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import okio.BufferedSink
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -558,14 +573,80 @@ class AgentRecoveryTest {
     fun cancellingDuringReplyDiscardsTheStagedGroupAndRetryCreatesItOnce() = runBlocking {
         val agent = newCoordinator()
         val session = readySession(agent)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val activity = instrumentation.startActivitySync(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        fun nodes(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
+            yield(node)
+            for (index in 0 until node.childCount) {
+                node.getChild(index)?.let { yieldAll(nodes(it)) }
+            }
+        }
+        fun visibleNodes(): Sequence<AccessibilityNodeInfo> {
+            automation.clearCache()
+            return automation.windows.asSequence().mapNotNull { it.root }.flatMap(::nodes)
+        }
+        fun findText(text: String) = visibleNodes().firstOrNull {
+            it.isVisibleToUser && (it.text?.toString() == text || it.contentDescription?.toString() == text)
+        }
+        suspend fun awaitText(text: String): AccessibilityNodeInfo = withTimeoutOrNull(WAIT) {
+            var node = findText(text)
+            while (node == null) {
+                delay(50)
+                node = findText(text)
+            }
+            node
+        } ?: error("界面未显示 $text。思考栏状态 ${visibleNodes().mapNotNull { it.stateDescription }.toList()}")
         server.enqueue(prepareCreation())
-        server.enqueue(stream(frame("方案已准备"), delaySeconds = 10))
-        withContext(Dispatchers.Main.immediate) { assertTrue(agent.send("创建任务写报告")) }
-        repeat(2) { assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
-        withContext(Dispatchers.Main.immediate) { agent.cancel() }
-        idle(agent)
+        val reasoning = event("""{"reasoning_content":"检查方案"}""", null)
+        val answer = frame("方案已准备", finished = true) + DONE
+        val releaseAnswer = CountDownLatch(1)
+        server.enqueue(MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+            .body(object : MockResponseBody {
+                override val contentLength = (reasoning + answer).encodeToByteArray().size.toLong()
+
+                override fun writeTo(sink: BufferedSink) {
+                    sink.writeUtf8(reasoning).flush()
+                    if (releaseAnswer.await(20, TimeUnit.SECONDS)) sink.writeUtf8(answer)
+                }
+            })
+            .build())
+        try {
+            withContext(Dispatchers.Main.immediate) {
+                activity.setContent {
+                    PaceTheme(ThemeMode.Dark) { AgentSheet(agent, ZoneOffset.UTC, onClose = {}, onModelSettings = {}) }
+                }
+                assertTrue(agent.send("创建任务写报告"))
+                assertEquals(ReplyActivity.Waiting, agent.running.value?.reply?.activity)
+            }
+            val thinking = withTimeoutOrNull(WAIT) { agent.running.first { it?.reply?.activity == ReplyActivity.Thinking } }
+                ?: error("思考分片未到达。模型请求数 ${server.requestCount}，当前状态 ${agent.running.value?.reply?.activity}")
+            assertEquals("检查方案", thinking?.reply?.reasoning)
+            val label = awaitText("思考")
+            assertNull(findText("检查方案"))
+            val bounds = Rect().also(label::getBoundsInScreen)
+            ParcelFileDescriptor.AutoCloseInputStream(
+                automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}"),
+            ).use { it.readBytes() }
+            awaitText("检查方案")
+            withContext(Dispatchers.Main.immediate) { agent.cancel() }
+            releaseAnswer.countDown()
+            idle(agent)
+            awaitText("已取消生成")
+            assertNull(findText("思考"))
+            assertNull(findText("检查方案"))
+        } finally {
+            releaseAnswer.countDown()
+            withContext(Dispatchers.Main.immediate) { activity.finish() }
+        }
         val request = chats.recentMessages(session).single()
         assertEquals(RequestState.Cancelled.name, request.state)
+        assertEquals("创建任务写报告", request.text)
         assertTrue(chats.cards(session).first().isEmpty())
         assertTrue(storage.readSnapshot().tasks.isEmpty())
 
@@ -573,6 +654,7 @@ class AgentRecoveryTest {
         server.enqueue(stream(frame("已准备，待确认", finished = true) + DONE))
         withContext(Dispatchers.Main.immediate) { assertTrue(agent.retry(request)) }
         idle(agent)
+        assertEquals(listOf("创建任务写报告", "已准备，待确认"), chats.recentMessages(session).map { it.text })
         val card = chats.cards(session).first().single()
         assertTrue(storage.readSnapshot().tasks.isEmpty())
         chats.decideGroup(card.version(), true, workspace::confirmAgentProposal)

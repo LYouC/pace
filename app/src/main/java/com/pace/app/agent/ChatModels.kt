@@ -3,6 +3,7 @@ package com.pace.app.agent
 import com.pace.app.data.CardRow
 import com.pace.app.data.AdjustmentGroupRow
 import com.pace.app.data.MessageRow
+import java.util.UUID
 
 internal enum class MessageRole { User, Assistant }
 internal enum class RequestState { Running, Completed, Failed, Cancelled }
@@ -27,6 +28,20 @@ internal data class AgentConversationContext(
     }
 }
 
-internal data class RunningTurn(val sessionId: String, val preview: String = "", val retry: Int = 0)
+internal sealed interface ReplyActivity {
+    data object Waiting : ReplyActivity
+    data object Thinking : ReplyActivity
+    data object UsingTools : ReplyActivity
+    data class Retrying(val attempt: Int) : ReplyActivity
+    data class Writing(val text: String) : ReplyActivity
+}
+
+internal data class ReplyPreview(val activity: ReplyActivity = ReplyActivity.Waiting, val reasoning: String = "")
+
+internal data class RunningTurn(
+    val sessionId: String,
+    val id: String = UUID.randomUUID().toString(),
+    val reply: ReplyPreview = ReplyPreview(),
+)
 
 internal data class ModelRequestPreview(val sessionId: String, val chunks: List<String>)
