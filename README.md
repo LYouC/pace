@@ -1,4 +1,8 @@
-# pace
+<p align="center">
+  <img src="docs/assets/pace-icon.svg" width="128" alt="pace logo">
+</p>
+
+<h1 align="center">pace</h1>
 
 pace 是一款本地优先的 Android 任务管理应用。用「今日」安排眼下要推进的事，用「总表」管理完整的任务树。需要拆分任务、调整安排或记录停点时，可以主动打开 Agent 对话。
 
