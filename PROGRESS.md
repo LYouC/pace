@@ -2,6 +2,8 @@
 
 更新于 2026-12-09。Android 开发基线已实现离线任务树、今日安排、重复轮次、详情、设置和 Agent 会话。技术选型与数据流见[架构设计](docs/ARCHITECTURE.md)，开发入口和框架变更约束见 [AGENTS.md](AGENTS.md)。
 
+- 对话与设置正文支持长按选字复制。Debug 构建和 Lint 通过，在 API 37 测试模拟器验证「数据与隐私」正文选字、复制并粘贴。对话正文的设备交互待验收。
+
 - `v0.4.0` 的 Release 构建通过，APK 清单核对 `versionName` 为 `0.4.0`，`versionCode` 为 `2`。
 
 - Agent 已使用 Koog 单轮策略执行工具和回传结果。查询工具的 Schema 从 Kotlin 参数类型生成，提案用 Koog 工具描述声明开放式动作，业务校验由预演和确认共用。Koog 的 Ktor 客户端处理流式取消，暂时性失败只重试当前模型请求。验证通过 12 项本地 Agent 协议测试、5 项日期与离线调试测试、14 项 API 37 Agent 设备测试和 2 项真实模型测试。Debug／Release 构建通过，Lint 无错误。

@@ -27,6 +27,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -243,9 +244,11 @@ private fun DataUsageDialog(onDismiss: () -> Unit) {
 
 @Composable
 private fun DataUsageSection(title: String, body: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        Text(body)
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+            Text(body)
+        }
     }
 }
 
@@ -1036,8 +1039,10 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
                     SectionHeading("模型设置", Modifier.weight(1f))
                     IconButton(enabled = !saving, onClick = onBack) { Icon(Icons.Outlined.Close, "关闭模型设置") }
                 }
-                Text("发送对话时，pace 会向所选服务共享消息和相关工作区数据。",
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                SelectionContainer {
+                    Text("发送对话时，pace 会向所选服务共享消息和相关工作区数据。",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
                 OutlinedTextField(
                     value = address, onValueChange = { address = it }, label = { Text("HTTPS 服务地址") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,

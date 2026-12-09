@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -176,11 +177,15 @@ internal fun AgentSheet(
                                     .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
                                     .padding(10.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                 Column(bubble, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(message.text, Modifier.semantics {
-                                        contentDescription = if (fromUser) "你" else "Agent"
-                                    }, style = MaterialTheme.typography.bodyMedium)
+                                    SelectionContainer {
+                                        Text(message.text, Modifier.semantics {
+                                            contentDescription = if (fromUser) "你" else "Agent"
+                                        }, style = MaterialTheme.typography.bodyMedium)
+                                    }
                                     if (failed) {
-                                        Text(message.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                        SelectionContainer {
+                                            Text(message.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                        }
                                         if (message == messages.last() && running == null) {
                                             TextButton(onClick = { agent.retry(message) }) { Text("重试") }
                                         }
@@ -203,11 +208,13 @@ internal fun AgentSheet(
                         }
                         if (error != null) {
                             item(key = "agent-error") {
-                                Text(
-                                    error.orEmpty(),
-                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                    color = MaterialTheme.colorScheme.error,
-                                )
+                                SelectionContainer {
+                                    Text(
+                                        error.orEmpty(),
+                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                         }
                     }
@@ -257,7 +264,9 @@ internal fun AgentSheet(
                             }
                         }
                         items(request?.chunks ?: chunks ?: listOf("正在读取上下文")) { chunk ->
-                            Text(chunk.removeSuffix("\n"))
+                            SelectionContainer {
+                                Text(chunk.removeSuffix("\n"))
+                            }
                         }
                     }
                 }
@@ -370,7 +379,9 @@ private fun AdjustmentCards(cards: List<CardRow>, onDecision: (Boolean) -> Unit)
                 }
             }
             if (first.reason.isNotBlank()) {
-                Text(first.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SelectionContainer {
+                    Text(first.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             val status = CardStatus.valueOf(first.status)
             val reason = TaskError.entries.firstOrNull { it.name == first.error }?.message()
