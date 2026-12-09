@@ -3,10 +3,7 @@ package com.pace.app.agent
 import ai.koog.agents.core.agent.AIAgent
 import ai.koog.agents.core.agent.config.AIAgentConfig
 import ai.koog.agents.core.agent.exception.AIAgentMaxNumberOfIterationsReachedException
-import ai.koog.prompt.Prompt
-import ai.koog.prompt.llm.LLMCapability
-import ai.koog.prompt.llm.LLMProvider
-import ai.koog.prompt.llm.LLModel
+import ai.koog.prompt.dsl.prompt
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
 
@@ -26,20 +23,18 @@ internal class AgentRuntime(private val transport: KoogModelTransport = KoogMode
         onRequest: ((String) -> Unit)? = null,
         onRetry: (Int) -> Unit = {},
     ): PreparedTurn {
-        val prompt = Prompt.builder(request.id).system(systemPrompt(context, conversation))
-        conversation.recent.filterNot { it.id == request.id }.forEach { message ->
-            if (message.role == MessageRole.User.name) prompt.user(message.text) else prompt.assistant(message.text)
+        val prompt = prompt(request.id, credentials.requestParams()) {
+            system(systemPrompt(context, conversation))
+            conversation.recent.filterNot { it.id == request.id }.forEach { message ->
+                if (message.role == MessageRole.User.name) user(message.text) else assistant(message.text)
+            }
         }
-        val model = LLModel(
-            LLMProvider.OpenAI, credentials.settings.model,
-            listOf(LLMCapability.Completion, LLMCapability.Tools, LLMCapability.OpenAIEndpoint.Completions),
-        )
         val tools = WorkspaceAgentTools(request.id, context, conversation, readConversation)
         return transport.executor(credentials, onPreview, onRequest, onRetry).use { executor ->
             val agent = AIAgent(
                 promptExecutor = executor,
                 // Start, up to 24 requests and 23 tool batches, then finish.
-                agentConfig = AIAgentConfig(prompt.build(), model, maxAgentIterations = 49),
+                agentConfig = AIAgentConfig(prompt, credentials.requestModel(), maxAgentIterations = 49),
                 toolRegistry = tools.registry(),
             )
             try {

@@ -5,6 +5,7 @@ import ai.koog.http.client.KoogHttpClient
 import ai.koog.http.client.KoogHttpClientException
 import ai.koog.http.client.ktor.KtorKoogHttpClient
 import ai.koog.prompt.Prompt
+import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
 import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
 import ai.koog.prompt.executor.clients.openai.OpenAILLMClient
@@ -17,8 +18,11 @@ import ai.koog.prompt.executor.clients.retry.RetryablePattern
 import ai.koog.prompt.executor.clients.retry.toRetryingClient
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.llm.LLModel
+import ai.koog.prompt.llm.LLMCapability
+import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
+import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.IncompleteStreamException
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.prompt.streaming.toMessageResponse
@@ -38,8 +42,13 @@ import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -51,6 +60,23 @@ internal class ModelFailure(
     val retryAfterMillis: Long? = null,
 ) : IOException(message)
 
+internal data class ModelTestResult(
+    val elapsedSeconds: Double,
+    val totalTokens: Long?,
+    val outputTokens: Int?,
+    val reasoningTokens: Int?,
+    val hasReasoningContent: Boolean,
+)
+
+internal fun ModelCredentials.requestParams() = LLMParams(
+    additionalProperties = settings.reasoningEffort?.let { mapOf("reasoning_effort" to JsonPrimitive(it)) },
+)
+
+internal fun ModelCredentials.requestModel() = LLModel(
+    LLMProvider.OpenAI, settings.model,
+    listOf(LLMCapability.Completion, LLMCapability.Tools, LLMCapability.OpenAIEndpoint.Completions),
+)
+
 internal class KoogModelTransport(
     private val backend: OkHttpClient = OkHttpClient(),
 ) {
@@ -58,11 +84,37 @@ internal class KoogModelTransport(
         configureKoogLogging
     }
 
+    suspend fun test(credentials: ModelCredentials): ModelTestResult = withTimeout(60_000) {
+        val prompt = prompt("model-test", credentials.requestParams()) {
+            user("请用约 80 字解释雨是怎么形成的，直接给出正文。")
+        }
+        var reasoningTokens: Int? = null
+        var hasReasoningContent = false
+        executor(
+            credentials, onPreview = {}, onRequest = null, onRetry = {},
+            retryRequests = false,
+            onReasoning = { tokens ->
+                if (tokens == null) hasReasoningContent = true else reasoningTokens = tokens
+            },
+        ).use { executor ->
+            val start = TimeSource.Monotonic.markNow()
+            val response = executor.execute(prompt, credentials.requestModel(), tools = emptyList())
+            val elapsed = start.elapsedNow().inWholeNanoseconds.coerceAtLeast(1) / 1_000_000_000.0
+            val usage = response.metaInfo
+            val total = usage.totalTokensCount?.toLong() ?: usage.inputTokensCount?.let { input ->
+                usage.outputTokensCount?.let { output -> input.toLong() + output }
+            }
+            ModelTestResult(elapsed, total, usage.outputTokensCount, reasoningTokens, hasReasoningContent)
+        }
+    }
+
     fun executor(
         credentials: ModelCredentials,
         onPreview: (String) -> Unit,
         onRequest: ((String) -> Unit)?,
         onRetry: (Int) -> Unit,
+        retryRequests: Boolean = true,
+        onReasoning: ((Int?) -> Unit)? = null,
     ): MultiLLMPromptExecutor {
         val address = credentials.settings.address.toHttpUrl()
         val target = if (address.encodedPath.trimEnd('/').endsWith("/chat/completions")) address
@@ -100,7 +152,7 @@ internal class KoogModelTransport(
         )
         var lastFailure: ModelFailure? = null
         var retryCount = 0
-        val streamingClient = object : PaceOpenAiClient(settings, httpClient) {
+        val streamingClient = object : PaceOpenAiClient(settings, httpClient, onReasoning) {
             override fun close() {
                 super.close()
                 ktor.close()
@@ -117,6 +169,7 @@ internal class KoogModelTransport(
                 throw classified
             }
         }
+        if (!retryRequests) return MultiLLMPromptExecutor(streamingClient)
         val retryingClient = streamingClient.toRetryingClient(
             RetryConfig(
                 maxAttempts = 4,
@@ -201,10 +254,33 @@ internal class KoogModelTransport(
     }
 }
 
-private open class PaceOpenAiClient(settings: OpenAIClientSettings, httpClient: KoogHttpClient) : OpenAILLMClient(
+private open class PaceOpenAiClient(
+    settings: OpenAIClientSettings,
+    httpClient: KoogHttpClient,
+    private val onReasoning: ((Int?) -> Unit)?,
+) : OpenAILLMClient(
     settings = settings,
     httpClient = httpClient,
 ) {
+    override fun decodeStreamingResponse(data: String): OpenAIChatCompletionStreamResponse {
+        val response = super.decodeStreamingResponse(data)
+        val observe = onReasoning ?: return response
+        response.usage?.completionTokensDetails?.reasoningTokens?.let(observe)
+        // Koog 1.0 does not expose the reasoning deltas of compatible Chat Completions APIs.
+        if (response.choices.isNotEmpty()) {
+            val chunk = Json.parseToJsonElement(data) as? JsonObject
+            val first = (chunk?.get("choices") as? JsonArray)?.firstOrNull() as? JsonObject
+            val delta = first?.get("delta") as? JsonObject
+            if (listOf("reasoning_content", "reasoning").any { field ->
+                    (delta?.get(field) as? JsonPrimitive)?.let { it.isString && it.content.isNotBlank() } == true
+                }
+            ) {
+                observe(null)
+            }
+        }
+        return response
+    }
+
     override fun processStreamingResponse(response: Flow<OpenAIChatCompletionStreamResponse>) =
         super.processStreamingResponse(response.map { chunk ->
             // An empty content placeholder must not flush a tool call that Koog is still assembling.

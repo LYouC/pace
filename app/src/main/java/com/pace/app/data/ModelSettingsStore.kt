@@ -20,8 +20,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal data class ModelSettings(val address: String = "", val model: String = "", val hasKey: Boolean = false)
+internal data class ModelSettings(
+    val address: String = "",
+    val model: String = "",
+    val hasKey: Boolean = false,
+    val reasoningEffort: String? = null,
+)
 internal data class ModelCredentials(val settings: ModelSettings, val key: String)
+internal class InvalidModelSettings(message: String) : IllegalArgumentException(message)
 
 internal class ModelSettingsStore(private val preferences: SharedPreferences) {
     private val mutex = Mutex()
@@ -29,36 +35,36 @@ internal class ModelSettingsStore(private val preferences: SharedPreferences) {
         ModelSettings(
             preferences.getString("address", "").orEmpty(), preferences.getString("model", "").orEmpty(),
             preferences.contains("ciphertext") && preferences.contains("iv"),
+            preferences.getString("reasoning_effort", null),
         ),
     )
     val settings = current.asStateFlow()
 
-    suspend fun save(address: String, model: String, apiKey: String): String? = withContext(Dispatchers.IO) {
+    // An omitted effort keeps the saved value. A blank input resets it to the service default.
+    suspend fun save(
+        address: String,
+        model: String,
+        apiKey: String,
+        reasoningEffort: String? = null,
+    ): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val url = address.trim().toHttpUrlOrNull()?.takeIf {
-                it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
-            } ?: return@withLock "请输入有效的 HTTPS 地址"
-            val modelName = model.trim()
-            if (modelName.isEmpty()) return@withLock "请输入模型名称"
-            val key = apiKey.trim()
-            if (key.any { it < '!' || it > '~' }) return@withLock "请检查 API Key 的字符"
-            val previous = current.value
-            if (key.isEmpty()) {
-                if (!previous.hasKey || url.toString() != previous.address) {
-                    return@withLock "请填写此地址对应的 API Key"
-                }
-                if (readSavedKey(previous.address) == null) {
-                    return@withLock "已保存的 API Key 无法读取，请重新填写"
-                }
+            val credentials = try {
+                resolveCredentials(address, model, apiKey, reasoningEffort)
+            } catch (failure: InvalidModelSettings) {
+                return@withLock failure.message
             }
-            val editor = preferences.edit().putString("address", url.toString()).putString("model", modelName)
-            if (key.isNotEmpty()) {
+            val settings = credentials.settings
+            val editor = preferences.edit()
+                .putString("address", settings.address)
+                .putString("model", settings.model)
+                .putString("reasoning_effort", settings.reasoningEffort)
+            if (apiKey.isNotBlank()) {
                 try {
                     val cipher = Cipher.getInstance(TRANSFORMATION)
                     cipher.init(Cipher.ENCRYPT_MODE, secret(create = true))
-                    cipher.updateAAD(url.toString().encodeToByteArray())
+                    cipher.updateAAD(settings.address.encodeToByteArray())
                     editor.putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                    editor.putString("ciphertext", Base64.encodeToString(cipher.doFinal(key.encodeToByteArray()), Base64.NO_WRAP))
+                    editor.putString("ciphertext", Base64.encodeToString(cipher.doFinal(credentials.key.encodeToByteArray()), Base64.NO_WRAP))
                 } catch (failure: Exception) {
                     when (failure) {
                         is GeneralSecurityException, is IOException, is ProviderException ->
@@ -68,9 +74,40 @@ internal class ModelSettingsStore(private val preferences: SharedPreferences) {
                 }
             }
             if (!editor.commit()) return@withLock "本机保存失败，请重试"
-            current.value = ModelSettings(url.toString(), modelName, hasKey = true)
+            current.value = settings
             null
         }
+    }
+
+    suspend fun draftCredentials(
+        address: String,
+        model: String,
+        apiKey: String,
+        reasoningEffort: String,
+    ): ModelCredentials = withContext(Dispatchers.IO) {
+        mutex.withLock { resolveCredentials(address, model, apiKey, reasoningEffort) }
+    }
+
+    private fun resolveCredentials(
+        address: String,
+        model: String,
+        apiKey: String,
+        reasoningEffort: String?,
+    ): ModelCredentials {
+        val url = address.trim().toHttpUrlOrNull()?.takeIf {
+            it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
+        }?.toString() ?: throw InvalidModelSettings("请输入有效的 HTTPS 地址")
+        val modelName = model.trim()
+        if (modelName.isEmpty()) throw InvalidModelSettings("请输入模型名称")
+        val key = apiKey.trim()
+        if (key.any { it < '!' || it > '~' }) throw InvalidModelSettings("请检查 API Key 的字符")
+        val previous = current.value
+        val effectiveKey = if (key.isNotEmpty()) key else {
+            if (!previous.hasKey || url != previous.address) throw InvalidModelSettings("请填写此地址对应的 API Key")
+            readSavedKey(url) ?: throw InvalidModelSettings("已保存的 API Key 无法读取，请重新填写")
+        }
+        val effort = (reasoningEffort ?: previous.reasoningEffort)?.trim()?.takeIf(String::isNotEmpty)
+        return ModelCredentials(ModelSettings(url, modelName, hasKey = true, reasoningEffort = effort), effectiveKey)
     }
 
     suspend fun credentials(): ModelCredentials? = withContext(Dispatchers.IO) {

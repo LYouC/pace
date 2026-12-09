@@ -121,6 +121,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.DayOfWeek
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -233,7 +234,7 @@ private fun DataUsageDialog(onDismiss: () -> Unit) {
                 )
                 DataUsageSection(
                     "删除数据",
-                    "可在任务页删除任务，在对话历史删除会话，在模型设置清除地址、模型名和 API Key。也可在 Android 的 pace 应用信息中清除全部本机数据。服务端已接收内容的保存和删除方式由所配置服务的政策决定。",
+                    "可在任务页删除任务，在对话历史删除会话，在模型设置清除模型配置和 API Key。也可在 Android 的 pace 应用信息中清除全部本机数据。服务端已接收内容的保存和删除方式由所配置服务的政策决定。",
                 )
             }
         },
@@ -996,9 +997,17 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
     val settings by store.settings.collectAsStateWithLifecycle()
     val writer = viewModel { ModelSettingsViewModel(store) }
     val write by writer.write.collectAsStateWithLifecycle()
+    val connectionTest by writer.connectionTest.collectAsStateWithLifecycle()
     val saving = write != ModelSettingsWrite.Idle
+    val testing = connectionTest == ModelConnectionTest.Running
+    val busy = saving || testing
+    val close = {
+        writer.resetTest()
+        onBack()
+    }
     var address by rememberSaveable { mutableStateOf(settings.address) }
     var model by rememberSaveable { mutableStateOf(settings.model) }
+    var reasoningEffort by rememberSaveable { mutableStateOf(settings.reasoningEffort.orEmpty()) }
     var key by remember { mutableStateOf("") }
     var feedback by rememberSaveable { mutableStateOf<String?>(null) }
     var failed by rememberSaveable { mutableStateOf(false) }
@@ -1019,11 +1028,12 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
         if (savedSettings != null) {
             address = savedSettings.address
             model = savedSettings.model
+            reasoningEffort = savedSettings.reasoningEffort.orEmpty()
             key = ""
         }
         writer.acknowledge(receipt)
     }
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(
+    Dialog(onDismissRequest = close, properties = DialogProperties(
         dismissOnBackPress = !saving, dismissOnClickOutside = !saving, usePlatformDefaultWidth = false,
     )) {
         Surface(
@@ -1037,32 +1047,54 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SectionHeading("模型设置", Modifier.weight(1f))
-                    IconButton(enabled = !saving, onClick = onBack) { Icon(Icons.Outlined.Close, "关闭模型设置") }
+                    IconButton(enabled = !saving, onClick = close) { Icon(Icons.Outlined.Close, "关闭模型设置") }
                 }
                 SelectionContainer {
                     Text("发送对话时，pace 会向所选服务共享消息和相关工作区数据。",
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
                 OutlinedTextField(
-                    value = address, onValueChange = { address = it }, label = { Text("HTTPS 服务地址") },
+                    value = address, onValueChange = {
+                        address = it
+                        writer.resetTest()
+                    }, label = { Text("HTTPS 服务地址") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    enabled = !saving,
+                    enabled = !busy,
                     shape = RoundedCornerShape(6.dp),
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 )
                 OutlinedTextField(
-                    value = model, onValueChange = { model = it }, label = { Text("模型名称") },
+                    value = model, onValueChange = {
+                        model = it
+                        writer.resetTest()
+                    }, label = { Text("模型名称") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    enabled = !saving,
+                    enabled = !busy,
                     shape = RoundedCornerShape(6.dp),
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                 )
                 OutlinedTextField(
-                    value = key, onValueChange = { key = it }, label = { Text("API Key") },
+                    value = reasoningEffort, onValueChange = {
+                        reasoningEffort = it
+                        writer.resetTest()
+                    },
+                    label = { Text("思考强度（可选）") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    enabled = !saving,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = fieldColors,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    supportingText = { Text("留空使用服务默认值。") },
+                )
+                OutlinedTextField(
+                    value = key, onValueChange = {
+                        key = it
+                        writer.resetTest()
+                    }, label = { Text("API Key") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    enabled = !busy,
                     shape = RoundedCornerShape(6.dp),
                     colors = fieldColors,
                     visualTransformation = PasswordVisualTransformation(),
@@ -1075,16 +1107,21 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(shape = RoundedCornerShape(6.dp), enabled = !saving, onClick = {
+                    Button(shape = RoundedCornerShape(6.dp), enabled = !busy, onClick = {
                         focus.clearFocus()
-                        writer.save(address, model, key)
+                        writer.save(address, model, key, reasoningEffort)
                     }) { Text("保存模型设置") }
+                    TextButton(enabled = !saving, onClick = {
+                        focus.clearFocus()
+                        if (testing) writer.resetTest() else writer.test(address, model, key, reasoningEffort)
+                    }) { Text(if (testing) "取消测试" else "测试连接") }
                     TextButton(enabled = !saving, onClick = {
                         focus.clearFocus()
                         showDataUsage = true
                     }) { Text("数据与隐私", style = MaterialTheme.typography.labelMedium) }
                 }
-                if (settings.hasKey) TextButton(onClick = { confirmClear = true }, enabled = !saving) {
+                ModelConnectionFeedback(connectionTest)
+                if (settings.hasKey) TextButton(onClick = { confirmClear = true }, enabled = !busy) {
                     Text("清除模型设置")
                 }
                 feedback?.let {
@@ -1102,7 +1139,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("清除模型设置") },
-            text = { Text("将清除本机保存的服务地址、模型名称和 API Key。") },
+            text = { Text("将清除本机保存的服务地址、模型名称、思考强度和 API Key。") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
@@ -1113,6 +1150,35 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } },
         )
     }
+}
+
+@Composable
+private fun ModelConnectionFeedback(test: ModelConnectionTest) {
+    val message = when (test) {
+        ModelConnectionTest.Idle -> return
+        ModelConnectionTest.Running -> "正在测试模型连接…"
+        is ModelConnectionTest.Failure -> "测试失败 · ${test.message}"
+        is ModelConnectionTest.Success -> {
+            val result = test.result
+            val locale = Locale.getDefault()
+            val elapsed = String.format(locale, "%.1f 秒", result.elapsedSeconds)
+            val total = result.totalTokens?.let { String.format(locale, "%.1f token/s", it / result.elapsedSeconds) } ?: "未报告"
+            val generated = result.outputTokens?.let { String.format(locale, "%.1f token/s", it / result.elapsedSeconds) } ?: "未报告"
+            val tokens = result.reasoningTokens
+            val reasoning = when {
+                tokens != null && tokens > 0 -> "已使用（$tokens token）"
+                result.hasReasoningContent -> "已返回思考内容"
+                tokens == 0 -> "未使用"
+                else -> "服务未报告"
+            }
+            "连接成功 · $elapsed\n总吞吐（输入和输出）$total\n生成速度 $generated\n思考 $reasoning"
+        }
+    }
+    Text(
+        message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (test is ModelConnectionTest.Failure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+    )
 }
 
 @Composable

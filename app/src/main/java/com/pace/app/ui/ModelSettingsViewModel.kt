@@ -2,10 +2,16 @@ package com.pace.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pace.app.agent.KoogModelTransport
+import com.pace.app.agent.ModelFailure
+import com.pace.app.agent.ModelTestResult
+import com.pace.app.data.InvalidModelSettings
 import com.pace.app.data.ModelSettings
 import com.pace.app.data.ModelSettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 
 internal sealed interface ModelSettingsWrite {
@@ -14,12 +20,25 @@ internal sealed interface ModelSettingsWrite {
     data class Receipt(val message: String, val savedSettings: ModelSettings?) : ModelSettingsWrite
 }
 
-internal class ModelSettingsViewModel(private val store: ModelSettingsStore) : ViewModel() {
+internal sealed interface ModelConnectionTest {
+    data object Idle : ModelConnectionTest
+    data object Running : ModelConnectionTest
+    data class Success(val result: ModelTestResult) : ModelConnectionTest
+    data class Failure(val message: String) : ModelConnectionTest
+}
+
+internal class ModelSettingsViewModel(
+    private val store: ModelSettingsStore,
+    private val transport: KoogModelTransport = KoogModelTransport(),
+) : ViewModel() {
     private val currentWrite = MutableStateFlow<ModelSettingsWrite>(ModelSettingsWrite.Idle)
     val write = currentWrite.asStateFlow()
+    private val currentTest = MutableStateFlow<ModelConnectionTest>(ModelConnectionTest.Idle)
+    val connectionTest = currentTest.asStateFlow()
+    private var testJob: Job? = null
 
-    fun save(address: String, model: String, key: String) = submit {
-        val error = store.save(address, model, key)
+    fun save(address: String, model: String, key: String, reasoningEffort: String) = submit {
+        val error = store.save(address, model, key, reasoningEffort)
         if (error == null) {
             ModelSettingsWrite.Receipt("已保存到本机", store.settings.value)
         } else {
@@ -28,6 +47,7 @@ internal class ModelSettingsViewModel(private val store: ModelSettingsStore) : V
     }
 
     fun clear() = submit {
+        resetTest()
         if (store.clear()) {
             ModelSettingsWrite.Receipt("已清除模型设置", store.settings.value)
         } else {
@@ -35,12 +55,35 @@ internal class ModelSettingsViewModel(private val store: ModelSettingsStore) : V
         }
     }
 
+    fun test(address: String, model: String, key: String, reasoningEffort: String) {
+        if (currentWrite.value != ModelSettingsWrite.Idle || currentTest.value == ModelConnectionTest.Running) return
+        currentTest.value = ModelConnectionTest.Running
+        testJob = viewModelScope.launch {
+            currentTest.value = try {
+                val credentials = store.draftCredentials(address, model, key, reasoningEffort)
+                ModelConnectionTest.Success(transport.test(credentials))
+            } catch (failure: InvalidModelSettings) {
+                ModelConnectionTest.Failure(failure.message.orEmpty())
+            } catch (failure: ModelFailure) {
+                ModelConnectionTest.Failure(failure.message.orEmpty())
+            } catch (_: TimeoutCancellationException) {
+                ModelConnectionTest.Failure("连接测试超时，请重试")
+            }
+        }
+    }
+
+    fun resetTest() {
+        testJob?.cancel()
+        testJob = null
+        currentTest.value = ModelConnectionTest.Idle
+    }
+
     fun acknowledge(receipt: ModelSettingsWrite.Receipt) {
         if (currentWrite.value === receipt) currentWrite.value = ModelSettingsWrite.Idle
     }
 
     private fun submit(operation: suspend () -> ModelSettingsWrite.Receipt) {
-        if (currentWrite.value != ModelSettingsWrite.Idle) return
+        if (currentWrite.value != ModelSettingsWrite.Idle || currentTest.value == ModelConnectionTest.Running) return
         currentWrite.value = ModelSettingsWrite.InProgress
         viewModelScope.launch {
             currentWrite.value = operation()

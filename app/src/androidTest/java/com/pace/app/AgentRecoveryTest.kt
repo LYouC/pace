@@ -124,6 +124,46 @@ class AgentRecoveryTest {
     }
 
     @Test
+    fun connectionTestCredentialsUseTheDraftWithoutSavingIt() = runBlocking {
+        val saved = settings.settings.value
+        val sameAddress = settings.draftCredentials(saved.address, "draft-model", "", " high ")
+        assertEquals("test-key", sameAddress.key)
+        assertEquals("draft-model", sameAddress.settings.model)
+        assertEquals("high", sameAddress.settings.reasoningEffort)
+
+        val nextAddress = "https://example.invalid/v1"
+        val missingKey = runCatching { settings.draftCredentials(nextAddress, "draft-model", "", "") }
+        assertEquals("请填写此地址对应的 API Key", missingKey.exceptionOrNull()?.message)
+        val newAddress = settings.draftCredentials(nextAddress, "draft-model", "draft-key", "")
+        assertEquals("draft-key", newAddress.key)
+        assertNull(newAddress.settings.reasoningEffort)
+        assertEquals(saved, settings.settings.value)
+        val reloaded = ModelSettingsStore(context.getSharedPreferences(modelName, Context.MODE_PRIVATE))
+        assertEquals(saved, reloaded.settings.value)
+        assertEquals("test-key", reloaded.credentials()?.key)
+    }
+
+    @Test
+    fun reasoningEffortSurvivesModelAndAddressChangesAndCanBeCleared() = runBlocking {
+        val address = settings.settings.value.address
+        assertNull(settings.settings.value.reasoningEffort)
+        assertNull(settings.save(address, "pace-test", "", reasoningEffort = "  none  "))
+        assertEquals("none", settings.credentials()?.settings?.reasoningEffort)
+        assertNull(settings.save(address, "another-model", ""))
+        val nextAddress = "https://example.invalid/v1"
+        assertNull(settings.save(nextAddress, "another-model", "test-replacement-key"))
+
+        val reloaded = ModelSettingsStore(context.getSharedPreferences(modelName, Context.MODE_PRIVATE))
+        assertEquals("none", reloaded.credentials()?.settings?.reasoningEffort)
+        assertNull(reloaded.save(nextAddress, "another-model", "", reasoningEffort = "   "))
+        assertNull(reloaded.credentials()?.settings?.reasoningEffort)
+
+        assertNull(reloaded.save(nextAddress, "another-model", "", reasoningEffort = "custom"))
+        assertTrue(reloaded.clear())
+        assertNull(reloaded.settings.value.reasoningEffort)
+    }
+
+    @Test
     fun damagedKeyRequiresReplacementBeforeSavingAndRetrying() = runBlocking {
         val address = settings.settings.value.address
         assertEquals("请填写此地址对应的 API Key", settings.save("https://example.invalid/v1", "different", ""))

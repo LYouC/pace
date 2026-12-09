@@ -31,6 +31,7 @@ import java.net.Proxy
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -191,6 +192,56 @@ class AgentProtocolTest {
 
 
     @Test
+    fun connectionTestUsesDraftModelAndReportsStreamUsage() = runBlocking {
+        withModelTransport { server, transport, credentials ->
+            val selected = credentials.copy(settings = credentials.settings.copy(reasoningEffort = "provider-custom"))
+            server.enqueue(sse(
+                frame("""{"content":"雨由水汽凝结形成。"}""", "stop"),
+                """{"id":"test-stream","created":1760000000,"model":"pace-test","object":"chat.completion.chunk","choices":[],"usage":{
+                    "prompt_tokens":12,"completion_tokens":28,"total_tokens":40,
+                    "completion_tokens_details":{"reasoning_tokens":18}}}""".replace("\n", ""),
+            ))
+            val result = transport.test(selected)
+            assertTrue(result.elapsedSeconds > 0)
+            assertEquals(40L, result.totalTokens)
+            assertEquals(28, result.outputTokens)
+            assertEquals(18, result.reasoningTokens)
+            val request = server.takeRequest()
+            val body = Json.parseToJsonElement(requireNotNull(request.body).utf8()).jsonObject
+            assertEquals(JsonPrimitive("provider-custom"), body["reasoning_effort"])
+            assertEquals(JsonPrimitive("pace-test"), body["model"])
+            val tools = body["tools"]
+            assertTrue(tools == null || tools == JsonNull || tools == JsonArray(emptyList()))
+            assertEquals(1, body.getValue("messages").jsonArray.size)
+        }
+    }
+
+    @Test
+    fun connectionTestDistinguishesMissingUsageFromAFailedRequest() = runBlocking {
+        withModelTransport { server, transport, credentials ->
+            server.enqueue(finalReply())
+            val result = transport.test(credentials)
+            assertEquals(null, result.totalTokens)
+            assertEquals(null, result.outputTokens)
+            assertEquals(null, result.reasoningTokens)
+            assertFalse(result.hasReasoningContent)
+
+            server.enqueue(sse(
+                frame("""{"reasoning_content":"先想一想。","content":""}""", null),
+                frame("""{"content":"雨由水汽凝结形成。"}""", "stop"),
+            ))
+            val reasoning = transport.test(credentials)
+            assertEquals(null, reasoning.reasoningTokens)
+            assertTrue(reasoning.hasReasoningContent)
+
+            server.enqueue(MockResponse.Builder().code(503).build())
+            val failure = runCatching { transport.test(credentials) }.exceptionOrNull()
+            assertTrue(failure is ModelFailure)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
     fun plainConversationEndsWithoutToolSubmission() = runBlocking {
         withHttps { server, runner, credentials ->
             server.enqueue(finalReply())
@@ -202,7 +253,10 @@ class AgentProtocolTest {
             assertEquals("/v1/chat/completions", request.url.encodedPath)
             assertEquals("Bearer fake-key", request.headers["Authorization"])
             assertEquals("application/json", request.headers["Content-Type"]?.substringBefore(';'))
-            val messages = Json.parseToJsonElement(requireNotNull(request.body).utf8()).jsonObject.getValue("messages").jsonArray
+            val body = Json.parseToJsonElement(requireNotNull(request.body).utf8()).jsonObject
+            assertFalse("reasoning_effort" in body)
+            assertFalse("thinking" in body)
+            val messages = body.getValue("messages").jsonArray
             val system = messages.first().jsonObject.getValue("content").jsonPrimitive.content
             assertFalse(system.contains("当前会话还有最近消息窗口之前的消息。"))
             assertFalse(system.contains("# 当前会话待确认"))
@@ -325,6 +379,8 @@ class AgentProtocolTest {
     @Test
     fun toolBatchRunsInOrderAndRetryResendsItsReceipts() = runBlocking {
         withHttps { server, runner, credentials ->
+            val effort = "provider-custom"
+            val configured = credentials.copy(settings = credentials.settings.copy(reasoningEffort = effort))
             val proposalArgs = JsonPrimitive("""{"actions":[$proposal],"reason":"整理报告"}""")
             val taskArgs = JsonPrimitive("""{"taskId":"report"}""")
             server.enqueue(sse(frame(
@@ -339,16 +395,21 @@ class AgentProtocolTest {
             server.enqueue(finalReply())
 
             val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
-            val turn = respond(runner, credentials, context)
+            val turn = respond(runner, configured, context)
 
             assertEquals("先整理已有材料。", turn.text)
             val proposalVersion = turn.proposals.single().version
             assertEquals(3, server.requestCount)
-            server.takeRequest()
+            val initial = Json.parseToJsonElement(requireNotNull(server.takeRequest().body).utf8()).jsonObject
+            assertEquals(JsonPrimitive(effort), initial["reasoning_effort"])
+            assertFalse("thinking" in initial)
             val firstFollowup = requireNotNull(server.takeRequest().body).utf8()
             val retriedFollowup = requireNotNull(server.takeRequest().body).utf8()
             assertEquals(firstFollowup, retriedFollowup)
-            val receipts = Json.parseToJsonElement(retriedFollowup).jsonObject.getValue("messages").jsonArray
+            val followup = Json.parseToJsonElement(retriedFollowup).jsonObject
+            assertEquals(JsonPrimitive(effort), followup["reasoning_effort"])
+            assertFalse("thinking" in followup)
+            val receipts = followup.getValue("messages").jsonArray
                 .map { it.jsonObject }.filter { it.getValue("role").jsonPrimitive.content == "tool" }
             assertEquals(listOf("proposal", "task"), receipts.map { it.getValue("tool_call_id").jsonPrimitive.content })
             val lookup = Json.parseToJsonElement(receipts.last().getValue("content").jsonPrimitive.content).jsonObject
@@ -372,6 +433,12 @@ class AgentProtocolTest {
 
     private suspend fun withHttps(
         block: suspend (MockWebServer, AgentRuntime, ModelCredentials) -> Unit,
+    ) = withModelTransport { server, transport, credentials ->
+        block(server, AgentRuntime(transport), credentials)
+    }
+
+    private suspend fun withModelTransport(
+        block: suspend (MockWebServer, KoogModelTransport, ModelCredentials) -> Unit,
     ) {
         val certificate = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
@@ -383,7 +450,7 @@ class AgentProtocolTest {
             server.start(InetAddress.getByName("127.0.0.1"), 0)
             val url = server.url("/v1").newBuilder().host("127.0.0.1").build().toString()
             val credentials = ModelCredentials(ModelSettings(url, "pace-test", true), "fake-key")
-            block(server, AgentRuntime(KoogModelTransport(client)), credentials)
+            block(server, KoogModelTransport(client), credentials)
         }
     }
 
