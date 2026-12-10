@@ -2,6 +2,8 @@
 
 更新于 2026-12-10。Android 开发基线已实现离线任务树、今日安排、重复轮次、详情、设置和 Agent 会话。技术选型与数据流见[架构设计](docs/ARCHITECTURE.md)，开发入口和框架变更约束见 [AGENTS.md](AGENTS.md)。
 
+- `v0.7.0` 的本地 Release 构建通过，APK 清单核对 `versionName` 为 `0.7.0`，`versionCode` 为 `5`。
+
 - Kotlin 已迁移到 2.4.21，Debug APK 核对 Compose 1.12.1 和 Material 3 1.4.0。AI 回复使用 Markdown 组件增量排版，保存后和历史会话使用同一套样式。Debug、未签名 Release、测试 APK 构建、Lint 和 49 项 JVM 测试通过。API 37 在 320 dp、1.5 倍字号下复跑 27 项设备测试通过，涵盖加粗和代码围栏跨分片、重开会话、系统复制、Room 持久化和 Agent 恢复流程。
 
 - 设置新增「Agent 执行方式」，默认每次确认。直接执行覆盖现有全部工作区改动，整轮成功后将变更与结果消息一起写入，保留切换前的调整卡。15 项本地 Agent 协议测试、18 项 API 37 Agent 设备测试、8 项 Room 验收测试、Debug 构建和 Lint 通过。设备测试核对了直接删除、旧卡保留、轮内切换的生效范围及多组改动回滚，设置页实测了模式切换与重启持久化。
