@@ -302,6 +302,7 @@ private fun LiveAgentReply(reply: ReplyPreview) {
         ReplyActivity.Waiting -> "正在等待回复"
         ReplyActivity.Thinking -> "正在思考"
         ReplyActivity.UsingTools -> "正在处理工具请求"
+        ReplyActivity.PreparingChanges -> "正在处理改动"
         is ReplyActivity.Retrying -> "正在重试（${activity.attempt}/3）"
         is ReplyActivity.Writing -> null
     }

@@ -32,7 +32,7 @@ internal fun WorkspaceAgentTools.registry() = ToolRegistry {
         返回 task（条目资料）及 steps（该条目下的步骤）。id、parentId、title、description 分别是条目 ID、父任务 ID、标题和说明；顶层任务的 parentId 为 null。importance 是重要性，showProgress 是无步骤顶层任务的「显示进度」开关，startDate 和 expectedDate 是预计起止日期，progress 是 0–4 的进度值，progressPercent 是百分比，done 是条目完成标记，completedOn 是普通任务的完成日期（有记录时返回）。
         arrangements 返回所属顶层任务的安排，每项含 taskId、date、scope（执行范围）和 deferred（是否暂移）；当天条目的 todayState 可能为 pending、completed、deferred、skipped、stopped 或 unavailable。查一个日期范围内的多个任务安排时，用 listArrangements。
         重复任务及其步骤可返回 repeatRule（含 rootId、editable 和规则字段），以及 dueDate（当前轮应做日）、nextDue、canAct、stopped、ended、skipped、completedCount 和最多 10 条 completedRounds（每条含应做日 dueDate 和实际完成日 completedOn）。steps 中有重复轮状态时也会带 canAct。
-        pendingGroups 列出本会话中涉及该顶层任务的待确认方案，每组包含 groupId、revision 和完整 actions。找不到 ID 时返回 ok=false 和 reason。
+        pendingGroups 列出本会话中涉及该顶层任务的待确认方案。直接执行时，stagedGroups 单独列出本轮涉及该顶层任务的暂存组。每组包含 groupId、revision 和完整 actions。找不到 ID 时返回 ok=false 和 reason。
 
         示例：{"taskId":"task-1"}。用户要更改已有待确认安排时，从 pendingGroups 取对应组的 ID、版本和原动作，再构造完整修订。
         """.trimIndent(),
@@ -112,7 +112,7 @@ private fun proposalTool(workspace: WorkspaceAgentTools): Tool<ProposeChange, Js
 // command layer can distinguish omitted patch fields from explicit null and replay stored actions.
 private val proposalDescription =
     """
-    将用户请求或已讨论的工作区改动预演为一组待确认方案。需要一起确认的动作放在同一组，可涉及多个任务；每个受影响的顶层任务汇成一张卡。工具按 actions 顺序预演，用户确认后才写入工作区。修订前用 getTask 读取原组，传 groupId、revision 和该组的完整新动作列表。
+    按 actions 顺序预演用户请求的工作区改动。需要一起执行的动作放在同一组，可涉及多个任务。「每次确认」生成待确认组；「直接执行」暂存到本轮结束，完整回复后由应用写入。修订前用 getTask 读取组，传 groupId、revision 和该组的完整新动作列表。直接执行只可修订本轮暂存组。
 
     每项 action 都需要 type。已有任务使用查询返回的 taskId。同组内可用较早动作的 ref 引用新建的任务或步骤；ref 由模型起名，须唯一且不得与现有任务 ID 冲突。日期用本地 YYYY-MM-DD。
     - createTask：必填 title。可带 patch（description、startDate、expectedDate、importance、showProgress）、rule、ref。创建的是顶层任务。importance 默认未设置，showProgress 默认关闭。
@@ -127,7 +127,7 @@ private val proposalDescription =
     - setOccurrenceDone：必填重复任务或步骤的 taskId、dueDate（轮次的应做日）、done（true 完成，false 撤销）。
     - skipOccurrence、restoreOccurrence：必填顶层 taskId、dueDate，跳过或恢复该轮次。
 
-    回执 ok=true 时，status 为 pending_confirmation 或 no_changes。pending_confirmation 会返回 group（groupId、revision）和 cards（每张含 taskId、title、changes）。说明方案已待确认或无有效改动。ok=false 时查看 reason；若返回冲突的 groups，先用 getTask 查看原方案后再修订。
+    回执 ok=true 时，status 为 pending_confirmation、staged_for_execution 或 no_changes。pending_confirmation 返回 group（groupId、revision）和 cards（每张含 taskId、title、changes）；staged_for_execution 返回 group 和 changes（每项含 taskId、title、changes），表示预演通过，等待应用在本轮结束时写入。no_changes 表示无有效改动。ok=false 时查看 reason；若返回冲突的 groups，先用 getTask 查看原组后再修订。
 
     示例：{"reason":"新建周报并添加第一步","actions":[{"type":"createTask","title":"提交周报","ref":"report"},{"type":"split","taskId":"report","steps":[{"title":"汇总本周进展"}]}]}
     """.trimIndent()

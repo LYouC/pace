@@ -41,17 +41,29 @@ internal data class AgentChangeProposal(
 
 
 internal suspend fun Workspace.confirmAgentProposal(group: AdjustmentGroupRow, cards: List<CardRow>): TaskResult {
-    val date = LocalDate.parse(group.date)
     return try {
-        val actions = AgentCommands.decodeActions(group.commands)
-        confirm(group.guard, cards.map { ProposedTask(it.taskId, it.taskTitle, it.scope) }) { draft, today ->
-            try {
-                AgentCommands.apply(draft, actions, date, today, group.id)
-            } catch (_: ModelFailure) {
-                throw InvalidTask(TaskError.Changed)
-            }
-        }
+        applyAgentActions(
+            group.id, LocalDate.parse(group.date), group.guard, AgentCommands.decodeActions(group.commands),
+            cards.map { ProposedTask(it.taskId, it.taskTitle, it.scope) },
+        )
     } catch (_: ModelFailure) {
         TaskResult.Failed(TaskError.Changed)
+    }
+}
+
+internal suspend fun Workspace.applyAgentProposal(proposal: AgentChangeProposal): TaskResult =
+    applyAgentActions(proposal.version.id, proposal.date, proposal.guard, proposal.actions, proposal.tasks)
+
+private suspend fun Workspace.applyAgentActions(
+    id: String,
+    date: LocalDate,
+    guard: String,
+    actions: List<JsonObject>,
+    tasks: List<ProposedTask>,
+): TaskResult = confirm(guard, tasks) { draft, today ->
+    try {
+        AgentCommands.apply(draft, actions, date, today, id)
+    } catch (_: ModelFailure) {
+        throw InvalidTask(TaskError.Changed)
     }
 }

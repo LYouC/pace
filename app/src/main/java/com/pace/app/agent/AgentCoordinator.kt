@@ -220,6 +220,7 @@ internal class AgentCoordinator(
         open: suspend () -> MessageRow?,
     ): Boolean {
         if (turn != null || sessionId in deletingSessions || scope.coroutineContext[Job]?.isActive == false) return false
+        val executionMode = workbench.agentExecutionMode.value
         errorState.value = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             turn = currentCoroutineContext().job
@@ -242,13 +243,13 @@ internal class AgentCoordinator(
                         throw TurnFailure("无法读取模型配置，请重新保存 API Key")
                     }
                     if (credentials == null) {
-                        val text = collectAnswer()
                         val proposal = if (current.optimize) context.demoProposal()?.let { (actions, reason) ->
                             AgentChangeProposal.preview(
                                 context.workspace, actions,
                                 ProposalVersion("${current.id}/demo", current.id), null, reason,
                             )
                         } else null
+                        val text = collectAnswer(showText = proposal == null || executionMode == AgentExecutionMode.ConfirmEachTime)
                         PreparedTurn(text, proposals = listOfNotNull(proposal))
                     } else {
                         val conversation = store.context(current.sessionId) ?: throw TurnFailure("该对话已删除")
@@ -261,6 +262,7 @@ internal class AgentCoordinator(
                                 readConversation = { before, limit -> store.earlierMessages(current.sessionId, before, limit) },
                                 onPreview = ::showReply,
                                 onRequest = onRequest,
+                                executionMode = executionMode,
                             )
                         }
                     }
@@ -268,7 +270,10 @@ internal class AgentCoordinator(
                 if (result.text.isBlank()) throw TurnFailure("模型没有返回完整回复")
                 if (current.optimize && context.date != calendar.today()) throw TurnFailure("日期已切换，请重新优化今天")
                 currentCoroutineContext().ensureActive()
-                store.commit(current, result)
+                store.commit(
+                    current, result,
+                    applyDirectly = if (executionMode == AgentExecutionMode.Direct) workspace::applyAgentProposal else null,
+                )
             } catch (_: TimeoutCancellationException) {
                 request?.let { store.endTurn(it, RequestState.Failed, "生成超时，可以重试") }
             } catch (failure: CancellationException) {
@@ -298,11 +303,11 @@ internal class AgentCoordinator(
         runningState.update { it?.copy(reply = reply) }
     }
 
-    private suspend fun collectAnswer(): String {
+    private suspend fun collectAnswer(showText: Boolean): String {
         val response = StringBuilder()
         fakeModel.stream().collect { delta ->
             response.append(delta)
-            showReply(ReplyPreview(ReplyActivity.Writing(response.toString())))
+            showReply(ReplyPreview(if (showText) ReplyActivity.Writing(response.toString()) else ReplyActivity.PreparingChanges))
         }
         return response.toString()
     }

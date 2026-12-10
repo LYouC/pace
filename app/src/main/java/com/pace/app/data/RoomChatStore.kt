@@ -278,24 +278,46 @@ internal class RoomChatStore(
     suspend fun endTurn(message: MessageRow, state: RequestState, error: String? = null) =
         dao.finishRunningRequest(message.id, state.name, error)
 
-    suspend fun commit(message: MessageRow, reply: PreparedTurn) =
-        db.withTransaction { commitRunningTurn(message, reply) }
-
-    private suspend fun commitRunningTurn(message: MessageRow, reply: PreparedTurn) {
-        val request = dao.message(message.id) ?: return
+    suspend fun commit(
+        message: MessageRow,
+        reply: PreparedTurn,
+        applyDirectly: (suspend (AgentChangeProposal) -> TaskResult)? = null,
+    ) = db.withTransaction {
+        val request = dao.message(message.id) ?: return@withTransaction
         if (request.sessionId != message.sessionId || request.role != MessageRole.User.name ||
             request.state != RequestState.Running.name
-        ) return
+        ) return@withTransaction
         val assistantId = "${message.id}-assistant"
         val now = wallTime().toEpochMilli()
-        val session = dao.session(message.sessionId) ?: return
+        val session = dao.session(message.sessionId) ?: return@withTransaction
+        val changes = if (applyDirectly == null) emptyList() else buildList {
+            for (proposal in reply.proposals) {
+                if (proposal.tasks.isEmpty()) continue
+                val result = applyDirectly(proposal)
+                if (result is TaskResult.Failed) {
+                    if (result.error == TaskError.Storage) throw ModelFailure("工作区写入失败，请重试")
+                    throw InvalidTask(result.error)
+                }
+                addAll(proposal.tasks)
+            }
+        }
+        // Workspace writes and the recorded result roll back together, including across independent groups.
+        val text = if (changes.isEmpty()) reply.text else buildString {
+            appendLine("已执行以下改动")
+            changes.forEach { task ->
+                appendLine(task.title)
+                appendLine(task.changes)
+                appendLine()
+            }
+            append(reply.text)
+        }.trimEnd()
         dao.insertMessage(
             MessageRow(
-                assistantId, session.id, MessageRole.Assistant.name, reply.text, now, false, null, RequestState.Completed.name,
+                assistantId, session.id, MessageRole.Assistant.name, text, now, false, null, RequestState.Completed.name,
                 messageOrder = dao.nextMessageOrder(session.id),
             ),
         )
-        reply.proposals.forEach { saveProposal(session.id, assistantId, it) }
+        if (applyDirectly == null) reply.proposals.forEach { saveProposal(session.id, assistantId, it) }
         dao.setRequestState(message.id, RequestState.Completed.name)
         dao.updateActivity(session.id, session.title, now, dao.nextActivityOrder())
     }

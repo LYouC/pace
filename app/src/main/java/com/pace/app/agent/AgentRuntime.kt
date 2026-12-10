@@ -21,15 +21,20 @@ internal class AgentRuntime(private val transport: KoogModelTransport = KoogMode
         readConversation: suspend (String, Int) -> List<MessageRow>,
         onPreview: (ReplyPreview) -> Unit = {},
         onRequest: ((String) -> Unit)? = null,
+        executionMode: AgentExecutionMode = AgentExecutionMode.ConfirmEachTime,
     ): PreparedTurn {
         val prompt = prompt(request.id, credentials.requestParams()) {
-            system(systemPrompt(context, conversation))
+            system(systemPrompt(context, conversation, executionMode))
             conversation.recent.filterNot { it.id == request.id }.forEach { message ->
                 if (message.role == MessageRole.User.name) user(message.text) else assistant(message.text)
             }
         }
-        val tools = WorkspaceAgentTools(request.id, context, conversation, readConversation)
-        return transport.executor(credentials, onPreview, onRequest).use { executor ->
+        val tools = WorkspaceAgentTools(request.id, context, conversation, readConversation, executionMode)
+        return transport.executor(credentials, { preview ->
+            onPreview(if (executionMode == AgentExecutionMode.Direct && tools.hasChanges &&
+                preview.activity is ReplyActivity.Writing
+            ) preview.copy(activity = ReplyActivity.PreparingChanges) else preview)
+        }, onRequest).use { executor ->
             val agent = AIAgent(
                 promptExecutor = executor,
                 // Start, up to 24 requests and 23 tool batches, then finish.

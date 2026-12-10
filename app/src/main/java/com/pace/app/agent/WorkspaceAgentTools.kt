@@ -21,6 +21,7 @@ internal class WorkspaceAgentTools(
     private val context: AgentContext,
     private val conversation: AgentConversationContext,
     private val earlierMessages: suspend (String, Int) -> List<MessageRow>,
+    private val executionMode: AgentExecutionMode,
 ) {
     private val workspace = context.workspace
     private val staged = linkedMapOf<String, AgentChangeProposal>()
@@ -29,6 +30,8 @@ internal class WorkspaceAgentTools(
     private val savedCards = conversation.pending.filter { it.groupId != null }
     private var proposalNumber = 0
     val proposals: List<AgentChangeProposal> get() = staged.values.toList()
+    val hasChanges: Boolean get() = staged.values.any { it.tasks.isNotEmpty() }
+    private val direct get() = executionMode == AgentExecutionMode.Direct
 
     private fun rootOf(id: String): String = tree[id]?.let { tree.root(it).id } ?: id
 
@@ -39,10 +42,13 @@ internal class WorkspaceAgentTools(
         val groups = savedCards.filter { rootOf(it.taskId) == rootId && it.groupId !in staged }
             .mapNotNull { saved[it.groupId] }.distinctBy { it.id }.map { group ->
                 groupJson(group.version, group.commands)
-            } + staged.values.filter { plan -> plan.tasks.any { it.id == rootId } }.map { plan ->
-                groupJson(plan.version, plan.commands)
             }
-        return JsonObject(details + ("pendingGroups" to JsonArray(groups)))
+        val stagedGroups = staged.values.filter { plan -> plan.tasks.any { it.id == rootId } }
+            .map { plan -> groupJson(plan.version, plan.commands) }
+        val changeGroups = if (direct) {
+            mapOf("pendingGroups" to JsonArray(groups), "stagedGroups" to JsonArray(stagedGroups))
+        } else mapOf("pendingGroups" to JsonArray(groups + stagedGroups))
+        return JsonObject(details + changeGroups)
     }
 
     suspend fun readConversation(args: ReadConversation): JsonArray {
@@ -65,7 +71,10 @@ internal class WorkspaceAgentTools(
         if ((groupId == null) != (revision == null)) throw ModelFailure("修订方案须同时提供组 ID 和版本")
         if (actions.isEmpty() && groupId == null) throw ModelFailure("请为新方案提供至少一项动作")
         val pending = groupId?.let(staged::get)
-        val previous = groupId?.let(saved::get)
+        if (direct && groupId != null && pending == null) {
+            throw ModelFailure("直接执行只能修订本轮暂存组。已有待确认方案可以查阅，执行时请提交新的动作组。")
+        }
+        val previous = if (direct) null else groupId?.let(saved::get)
         if (groupId != null && (pending?.version ?: previous?.version)?.revision != revision) {
             throw ModelFailure("找不到该版本的待确认方案")
         }
@@ -76,12 +85,14 @@ internal class WorkspaceAgentTools(
             if (pending != null) pending.replaces else previous?.version, reason,
         )
         val claimed = proposal.tasks.mapTo(hashSetOf(), ProposedTask::id)
-        val conflicts = savedCards.filter { it.groupId != id && it.groupId !in staged && rootOf(it.taskId) in claimed }
+        val conflicts = if (direct) emptyList() else savedCards.filter {
+            it.groupId != id && it.groupId !in staged && rootOf(it.taskId) in claimed
+        }
         val stagedConflicts = staged.values.filter { it.version.id != id && it.tasks.any { task -> task.id in claimed } }
         if (conflicts.isNotEmpty() || stagedConflicts.isNotEmpty()) {
             return buildJsonObject {
                 put("ok", false)
-                put("reason", "这些任务已有待确认方案。请用原组 ID 和版本提交完整修订。")
+                put("reason", "这些任务已有改动组。请用原组 ID 和版本提交完整修订。")
                 put("groups", JsonArray(
                     conflicts.mapNotNull { saved[it.groupId]?.version }.distinct()
                         .plus(stagedConflicts.map { it.version }).map(::versionJson),
@@ -91,10 +102,14 @@ internal class WorkspaceAgentTools(
         if (proposal.tasks.isNotEmpty() || groupId != null) staged[id] = proposal
         return buildJsonObject {
             put("ok", true)
-            put("status", if (proposal.tasks.isEmpty()) "no_changes" else "pending_confirmation")
+            put("status", when {
+                proposal.tasks.isEmpty() -> "no_changes"
+                direct -> "staged_for_execution"
+                else -> "pending_confirmation"
+            })
             if (proposal.tasks.isNotEmpty()) {
                 put("group", versionJson(proposal.version))
-                put("cards", JsonArray(proposal.tasks.map { task ->
+                put(if (direct) "changes" else "cards", JsonArray(proposal.tasks.map { task ->
                     buildJsonObject {
                         put("taskId", task.id)
                         put("title", task.title)

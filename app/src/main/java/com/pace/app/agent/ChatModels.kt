@@ -7,6 +7,10 @@ import java.util.UUID
 
 internal enum class MessageRole { User, Assistant }
 internal enum class RequestState { Running, Completed, Failed, Cancelled }
+internal enum class AgentExecutionMode(val label: String) {
+    ConfirmEachTime("每次确认"),
+    Direct("直接执行"),
+}
 internal enum class CardStatus(val label: String) {
     Pending("待确认"),
     Accepted("已接受"),
@@ -32,6 +36,7 @@ internal sealed interface ReplyActivity {
     data object Waiting : ReplyActivity
     data object Thinking : ReplyActivity
     data object UsingTools : ReplyActivity
+    data object PreparingChanges : ReplyActivity
     data class Retrying(val attempt: Int) : ReplyActivity
     data class Writing(val text: String) : ReplyActivity
 }

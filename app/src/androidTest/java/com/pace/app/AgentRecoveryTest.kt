@@ -17,6 +17,7 @@ import com.pace.app.data.CardRow
 import com.pace.app.data.AdjustmentGroupsMigration
 import com.pace.app.data.ParentArrangementsMigration
 import com.pace.app.agent.AgentCoordinator
+import com.pace.app.agent.AgentExecutionMode
 import com.pace.app.agent.confirmAgentProposal
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.AgentRuntime
@@ -62,6 +63,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
@@ -465,6 +467,80 @@ class AgentRecoveryTest {
         assertEquals("帮我优化今天的安排", chats.recentMessages(session).first().text)
         assertEquals(RequestState.Completed.name, chats.recentMessages(session).last().state)
         assertEquals(draft, chats.sessions.first().single { it.id == session }.draft)
+    }
+
+    @Test
+    fun directExecutionDeletesTasksAndKeepsExistingCards() = runBlocking {
+        val agent = newCoordinator()
+        val session = readySession(agent)
+        assertEquals(AgentExecutionMode.ConfirmEachTime, workbench.agentExecutionMode.value)
+        createTask("report", "周报")
+        sendProposal(agent, "修改周报标题", """[{"type":"adjustTask","taskId":"report","patch":{"title":"新周报"}}]""")
+        val oldCard = chats.cards(session).first().single()
+        assertEquals(CardStatus.Pending.name, oldCard.status)
+        assertEquals("周报", workspace.read(calendar.today()).tree["report"]?.title)
+
+        withContext(Dispatchers.Main.immediate) { workbench.setAgentExecutionMode(AgentExecutionMode.Direct) }
+        val restored = WorkbenchPreferences(context.getSharedPreferences(workbenchName, Context.MODE_PRIVATE)) {}
+        assertEquals(AgentExecutionMode.Direct, restored.agentExecutionMode.value)
+        server.enqueue(propose("""[{"type":"deleteTask","taskId":"report"}]"""))
+        server.enqueue(stream(frame("按你的要求处理。", finished = true) + DONE))
+        withContext(Dispatchers.Main.immediate) {
+            assertTrue(agent.send("删除周报"))
+            workbench.setAgentExecutionMode(AgentExecutionMode.ConfirmEachTime)
+        }
+        idle(agent)
+
+        assertNull(workspace.read(calendar.today()).tree["report"])
+        assertEquals(listOf(oldCard), chats.cards(session).first())
+        val reply = chats.messages(session).first().last().text
+        assertTrue(reply.contains("已执行以下改动\n周报\n删除任务"))
+        repeat(3) { assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+        val payload = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)?.body).utf8()
+        val messages = Json.parseToJsonElement(payload).jsonObject.getValue("messages").jsonArray
+        val receipt = Json.parseToJsonElement(messages.last().jsonObject.getValue("content").jsonPrimitive.content).jsonObject
+        assertEquals("staged_for_execution", receipt.getValue("status").jsonPrimitive.content)
+        assertTrue("changes" in receipt)
+        assertFalse("cards" in receipt)
+
+        withContext(Dispatchers.Main.immediate) { agent.decideGroup(oldCard.version(), accept = true) }
+        val stale = withTimeout(WAIT) { chats.cards(session).first { it.single().error != null }.single() }
+        assertEquals(CardStatus.Pending.name, stale.status)
+    }
+
+    @Test
+    fun directExecutionRollsBackEarlierGroupsWhenRevalidationFails() = runBlocking {
+        val agent = newCoordinator()
+        val session = readySession(agent)
+        createTask("report", "周报")
+        withContext(Dispatchers.Main.immediate) { workbench.setAgentExecutionMode(AgentExecutionMode.Direct) }
+        server.enqueue(propose(CREATION_ACTIONS))
+        server.enqueue(propose("""[{"type":"deleteTask","taskId":"report"}]"""))
+        val releaseReply = CountDownLatch(1)
+        val reply = frame("按你的要求处理。", finished = true) + DONE
+        server.enqueue(MockResponse.Builder().setHeader("Content-Type", "text/event-stream")
+            .body(object : MockResponseBody {
+                override val contentLength = reply.encodeToByteArray().size.toLong()
+                override fun writeTo(sink: BufferedSink) {
+                    if (releaseReply.await(20, TimeUnit.SECONDS)) sink.writeUtf8(reply).flush()
+                }
+            })
+            .build())
+        try {
+            withContext(Dispatchers.Main.immediate) { assertTrue(agent.send("创建写报告并删除周报")) }
+            repeat(3) { assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+            val report = requireNotNull(workspace.read(calendar.today()).tree["report"])
+            assertEquals(TaskResult.Saved, workspace.setTaskCompleted(report.reference, true))
+        } finally {
+            releaseReply.countDown()
+        }
+        idle(agent)
+
+        assertEquals(listOf("report"), workspace.read(calendar.today()).tasks.map { it.id })
+        assertTrue(chats.cards(session).first().isEmpty())
+        val request = chats.messages(session).first().single()
+        assertEquals(RequestState.Failed.name, request.state)
+        assertEquals("工作区或日期已变化，请重试", request.error)
     }
 
     @Test

@@ -82,6 +82,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.pace.app.R
 import com.pace.app.agent.AgentCoordinator
+import com.pace.app.agent.AgentExecutionMode
 import com.pace.app.domain.DetailAction
 import com.pace.app.domain.DetailActionResult
 import com.pace.app.data.ThemeMode
@@ -161,6 +162,7 @@ internal fun WorkspaceScreen(
     val state by model.uiState.collectAsStateWithLifecycle()
     val theme by workbench.theme.collectAsStateWithLifecycle()
     val preference by workbench.preference.collectAsStateWithLifecycle()
+    val agentExecutionMode by workbench.agentExecutionMode.collectAsStateWithLifecycle()
     val energy by workbench.energy.collectAsStateWithLifecycle()
     RefreshDeviceDate(model, deviceTimeChanges)
     PaceTheme(theme, onDarkChange) {
@@ -168,7 +170,8 @@ internal fun WorkspaceScreen(
             state, theme, preference, workbench::setTheme, workbench::savePreference,
             model::editTask, model::setCompleted, model::deleteTasks,
             energy?.value, workbench::reportEnergy, model::changeToday, model::setProgress, model::changeRepeat,
-            agent, modelSettings, model::applyDetailAction,
+            agent, modelSettings, applyDetailAction = model::applyDetailAction,
+            agentExecutionMode = agentExecutionMode, onAgentExecutionModeChange = workbench::setAgentExecutionMode,
             skipTodayActions = model.skipTodayActions,
             todayManagement = model.todayManagement, taskListManagement = model.taskListManagement,
             taskListWrites = model.taskListWrites,
@@ -193,6 +196,8 @@ private fun WorkspaceContent(
     changeRepeat: suspend (TaskReference, LocalDate, RepeatAction) -> TaskResult = { _, _, _ -> TaskResult.Saved },
     agent: AgentCoordinator? = null,
     modelSettings: ModelSettingsStore? = null,
+    agentExecutionMode: AgentExecutionMode = AgentExecutionMode.ConfirmEachTime,
+    onAgentExecutionModeChange: (AgentExecutionMode) -> Unit = {},
     applyDetailAction: (suspend (TaskReference, DetailAction, LocalDate, LocalDate?, List<TaskReference>?) -> DetailActionResult)? = null,
     skipTodayActions: SkipTodayActions? = null,
     todayManagement: TaskManagement = remember { TaskManagement() },
@@ -372,6 +377,7 @@ private fun WorkspaceContent(
                     composable(MainPage.Settings.route) {
                         SettingsPage(
                             theme, preference, onThemeChange, onSavePreference,
+                            agentExecutionMode, onAgentExecutionModeChange,
                             modifier = Modifier.consumeWindowInsets(padding),
                         ) {
                             showModelSettings = true

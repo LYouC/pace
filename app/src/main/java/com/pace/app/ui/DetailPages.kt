@@ -101,6 +101,7 @@ import com.pace.app.domain.Arrangement as TaskArrangement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pace.app.domain.DetailAction
 import com.pace.app.domain.DetailActionResult
+import com.pace.app.agent.AgentExecutionMode
 import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.ThemeMode
 import com.pace.app.domain.Task
@@ -131,6 +132,8 @@ internal fun SettingsPage(
     preference: String,
     onThemeChange: (ThemeMode) -> Unit,
     onSavePreference: (String) -> Unit,
+    agentExecutionMode: AgentExecutionMode,
+    onAgentExecutionModeChange: (AgentExecutionMode) -> Unit,
     modifier: Modifier = Modifier,
     onModelSettings: () -> Unit,
 ) {
@@ -182,6 +185,23 @@ internal fun SettingsPage(
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
+            }
+        }
+        OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, colors.outlineVariant)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SectionHeading("Agent 执行方式")
+                ChoiceMenu(
+                    agentExecutionMode, AgentExecutionMode.entries, { it.label },
+                    modifier = Modifier.fillMaxWidth(), accessibilityLabel = "Agent 执行方式", alignEnd = true,
+                    onChange = onAgentExecutionModeChange,
+                )
+                Text(
+                    when (agentExecutionMode) {
+                        AgentExecutionMode.ConfirmEachTime -> "先查看调整卡，再决定是否应用。"
+                        AgentExecutionMode.Direct -> "Agent 直接应用改动，并在对话里告知结果。"
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                )
             }
         }
         OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, colors.outlineVariant)) {
