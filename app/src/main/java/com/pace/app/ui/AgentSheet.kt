@@ -57,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,6 +90,7 @@ import com.pace.app.agent.CardStatus
 import com.pace.app.agent.MessageRole
 import com.pace.app.agent.ReplyActivity
 import com.pace.app.agent.ReplyPreview
+import com.pace.app.agent.RunningTurn
 import com.pace.app.agent.RequestState
 import com.pace.app.agent.ProposalVersion
 import com.pace.app.data.CardRow
@@ -146,7 +148,19 @@ internal fun AgentSheet(
                 } else key(active.id) {
                     val messages = view?.takeIf { it.sessionId == active.id }?.messages.orEmpty()
                     val cards = view?.takeIf { it.sessionId == active.id }?.cards.orEmpty().groupBy(CardRow::messageId)
-                    val turn = running?.takeIf { it.sessionId == active.id }
+                    val activeTurn = running?.takeIf { it.sessionId == active.id }
+                    var lastDisplayedTurn by remember { mutableStateOf<RunningTurn?>(null) }
+                    val preview = activeTurn ?: lastDisplayedTurn
+                    val request = preview?.requestId?.let { id -> messages.lastOrNull { it.id == id } }
+                    val awaitingRoom = preview?.requestId != null &&
+                        (request == null || request.state == RequestState.Running.name)
+                    val turn = when {
+                        request?.state == RequestState.Completed.name -> null
+                        activeTurn != null -> activeTurn
+                        awaitingRoom && error == null -> preview
+                        else -> null
+                    }
+                    SideEffect { lastDisplayedTurn = turn }
                     val otherTurn = running?.takeIf { it.sessionId != active.id }
                     val list = rememberLazyListState()
                     val onDraft: (String) -> Unit = { agent.saveDraft(active.id, it) }
@@ -188,10 +202,15 @@ internal fun AgentSheet(
                                     .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
                                     .padding(10.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                 Column(bubble, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    SelectionContainer {
-                                        Text(message.text, Modifier.semantics {
-                                            contentDescription = if (fromUser) "你" else "Agent"
-                                        }, style = MaterialTheme.typography.bodyMedium)
+                                    if (fromUser) {
+                                        SelectionContainer {
+                                            Text(
+                                                message.text, Modifier.semantics { contentDescription = "你" },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                        }
+                                    } else {
+                                        AssistantMarkdown(message.text)
                                     }
                                     if (failed) {
                                         SelectionContainer {
@@ -232,7 +251,7 @@ internal fun AgentSheet(
                     HorizontalDivider()
                     if (!inlineComposer) AgentShortcuts(running != null, onDraft, onOptimize)
                     ChatComposer(
-                        active.draft, busy = running != null, canCancel = turn != null, onDraft = onDraft,
+                        active.draft, busy = running != null, canCancel = activeTurn != null, onDraft = onDraft,
                         onSend = { agent.send(it) }, onCancel = agent::cancel,
                         onReturnToTurn = otherTurn?.let { { agent.select(it.sessionId) } },
                         onContext = onContext, inline = inlineComposer,
@@ -363,9 +382,7 @@ private fun LiveAgentReply(reply: ReplyPreview) {
         }
         val writing = reply.activity as? ReplyActivity.Writing
         if (writing != null) {
-            SelectionContainer {
-                Text(writing.text, style = MaterialTheme.typography.bodyMedium)
-            }
+            AssistantMarkdown(writing.text, streaming = true)
         }
     }
 }

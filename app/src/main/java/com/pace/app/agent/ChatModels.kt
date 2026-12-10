@@ -46,6 +46,7 @@ internal data class ReplyPreview(val activity: ReplyActivity = ReplyActivity.Wai
 internal data class RunningTurn(
     val sessionId: String,
     val id: String = UUID.randomUUID().toString(),
+    val requestId: String? = null,
     val reply: ReplyPreview = ReplyPreview(),
 )
 

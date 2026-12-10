@@ -236,6 +236,7 @@ internal class AgentCoordinator(
                 withContext(NonCancellable) { sessionWrites.withLock { request = open() } }
                 currentCoroutineContext().ensureActive()
                 val current = request ?: return@launch
+                runningState.update { it?.copy(requestId = current.id) }
                 val context = withContext(Dispatchers.Default) { context(current.focusedTaskId, current.text) }
                 val result = withTimeout(TurnTimeoutMillis) {
                     val credentials = modelSettings.credentials()

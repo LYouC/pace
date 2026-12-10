@@ -7,7 +7,7 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 .\gradlew.bat :app:testDebugUnitTest --tests 'com.pace.app.TaskTreeTest'
 ```
 
-按改动指定 JVM 测试类。仅在改动 Agent 模块时运行 Agent 测试。Room 设备测试可在隔离的 API 37 测试机上用 `-Pandroid.testInstrumentationRunnerArguments.class=com.pace.app.RoomAcceptanceTest` 限定 `:app:connectedDebugAndroidTest` 的范围。设备测试运行器可能清理测试安装。
+按改动指定 JVM 测试类。仅在改动 Agent 模块时运行 Agent 测试。隔离的 API 37 测试机可用 `-Pandroid.testInstrumentationRunnerArguments.class` 限定 `:app:connectedDebugAndroidTest` 的范围。`com.pace.app.RoomAcceptanceTest` 验证数据库，`com.pace.app.ui.ReplyMarkdownTest` 检查加粗和代码围栏跨分片的排版，以及重开会话后的正文和系统复制。设备测试运行器可能清理测试安装。
 
 ## Release 签名
 

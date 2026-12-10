@@ -9,6 +9,8 @@
 - [AgentCommands.kt](AgentCommands.kt) 将模型动作转为工作区命令。[AgentChangeProposal.kt](AgentChangeProposal.kt) 预演整组、按顶层任务生成终态差异，并在确认或直接执行时重验。
 - [KoogModelTransport.kt](KoogModelTransport.kt) 通过 Koog 的 Ktor 客户端和 OkHttp 引擎接入模型，将流式增量用于界面预览，交给 Koog 单轮策略处理已完成的回复。暂时性故障由 Koog 重试当前请求，每轮合计最多三次。此处配置 HTTPS、结束状态校验、错误文案和脱敏请求预览。分片测试覆盖服务发出的空文本占位符，客户端在 Koog 合并分片前去除该占位符。[FakeModelTransport.kt](FakeModelTransport.kt) 用于离线调试。
 
+当前运行轮次记录已持久化的用户请求 ID。界面借它在 Room 返回完成状态和助手消息时收起同一请求的预览。
+
 「测试连接」沿用聊天的模型、OpenAI 兼容参数和流式客户端，发送一次固定样例。测量从发起请求到流结束的耗时，按服务返回的 token 用量计算平均速度。服务返回思考 token 或流式思考内容时显示已使用思考。
 
 对话从兼容的 `reasoning_content` 或 `reasoning` 分片接收思考文本，与正文预览和工具状态一同发布为本轮运行状态。自动重试移除失败请求的思考分片，保留本轮已完成请求的分片。思考文本仅用于本轮界面显示，完成、取消或失败后清理。
