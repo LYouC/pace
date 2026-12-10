@@ -21,8 +21,8 @@ android {
         applicationId = "com.pace.app"
         minSdk = 37
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.5.0"
+        versionCode = 4
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
