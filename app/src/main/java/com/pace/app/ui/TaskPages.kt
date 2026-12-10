@@ -969,12 +969,9 @@ internal fun RepeatDates(task: Task, repeat: RepeatStatus, today: LocalDate, com
         repeat.due == today -> "今天应做"
         else -> null
     }
-    val nextDue = repeat.nextDue
+    val nextDue = repeat.nextDue.takeUnless { compact }
     val ended = "重复已结束".takeIf { repeat.ended }
-    val next = nextDue?.let {
-        // Keep the label and date together when the card summary wraps.
-        if (compact) "下\u2060次\u00a0${it.repeatSummaryDate(today)}" else "下次 $it"
-    } ?: ended
+    val next = nextDue?.let { "下次 $it" } ?: ended
     if (typeLabel == null && overdue == null && status == null && next == null) return
     val colors = MaterialTheme.colorScheme
     Text(
