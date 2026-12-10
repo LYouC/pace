@@ -73,10 +73,10 @@ internal fun describeWorkspaceChanges(before: WorkspaceSnapshot, after: Workspac
                 for (date in (oldArrangements.keys + newArrangements.keys).sorted()) {
                     val previous = oldArrangements[date]
                     val next = newArrangements[date]
-                    if (previous != null && (previous.scope != next?.scope || previous.deferred != next?.deferred)) {
+                    if (previous != null && (next == null || previous.scope != next.scope || previous.deferred != next.deferred)) {
                         add(prefix + "原安排 $date · ${previous.scope}")
                     }
-                    if (next != null && (previous?.scope != next.scope || previous?.deferred != next.deferred)) {
+                    if (next != null && (previous == null || previous.scope != next.scope || previous.deferred != next.deferred)) {
                         add(prefix + "${if (next.deferred) "暂移" else "新安排"} $date · ${next.scope}")
                     } else if (previous != null && next == null) add(prefix + "移除 $date 的安排")
                 }

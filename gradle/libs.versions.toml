@@ -1,11 +1,11 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.2.10"
-compose-bom = "2025.08.01"
+kotlin = "2.4.21"
+compose-bom = "2026.09.00"
 activity = "1.10.1"
 lifecycle = "2.9.3"
 navigation = "2.9.3"
-ksp = "2.3.4"
+ksp = "2.3.15"
 room = "2.8.4"
 okhttp = "5.3.2"
 koog = "1.0.0"
@@ -17,6 +17,7 @@ junit = "4.13.2"
 androidx-test-runner = "1.6.2"
 
 [libraries]
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlin-logging = { module = "io.github.oshai:kotlin-logging", version.ref = "kotlin-logging" }
 koog-agents-core = { module = "ai.koog:agents-core", version.ref = "koog" }
 koog-http-ktor = { module = "ai.koog:http-client-ktor", version.ref = "koog" }

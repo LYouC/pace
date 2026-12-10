@@ -1,6 +1,6 @@
 # pace Android 应用
 
-Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper。详细验收范围见 [PLAN.md](../PLAN.md)，当前进度见 [PROGRESS.md](../PROGRESS.md)。
+Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper。Gradle Daemon 使用 [JDK 25](../gradle/gradle-daemon-jvm.properties)。[版本目录](../gradle/libs.versions.toml)统一管理 Kotlin、Compose 和 Serialization 编译插件、KSP 与 Compose BOM。验收范围见 [PLAN.md](../PLAN.md)，当前断点见 [PROGRESS.md](../PROGRESS.md)。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:lintDebug

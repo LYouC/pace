@@ -75,6 +75,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -122,7 +123,6 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.DayOfWeek
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -1172,7 +1172,7 @@ private fun ModelConnectionFeedback(test: ModelConnectionTest) {
         is ModelConnectionTest.Failure -> "测试失败 · ${test.message}"
         is ModelConnectionTest.Success -> {
             val result = test.result
-            val locale = Locale.getDefault()
+            val locale = LocalLocale.current.platformLocale
             val elapsed = String.format(locale, "%.1f 秒", result.elapsedSeconds)
             val total = result.totalTokens?.let { String.format(locale, "%.1f token/s", it / result.elapsedSeconds) } ?: "未报告"
             val generated = result.outputTokens?.let { String.format(locale, "%.1f token/s", it / result.elapsedSeconds) } ?: "未报告"

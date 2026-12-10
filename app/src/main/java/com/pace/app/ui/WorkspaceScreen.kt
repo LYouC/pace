@@ -236,7 +236,7 @@ private fun WorkspaceContent(
     val openTask: (Task) -> Unit = {
         leaveTaskManagement()
         if (taskPage) {
-            openedFrom = currentPage?.route
+            openedFrom = currentPage.route
             openedTaskPath = pathToTask(it.id)
         }
         agent?.focusedTaskId = it.id

@@ -15,6 +15,8 @@ pace 是本地优先的 Android 17（API 37）原生应用。界面按触屏、�
 | 真实模型 | HTTPS 服务实测，核对普通问答与多任务成组提案 | `AgentLiveServiceTest` |
 | 试用发布 | 全新安装、冷启动、真机、大工作区、签名和分发 | 安装与启动检查、真机操作及发布产物验签 |
 
+升级构建工具或 Compose BOM 时，核对 Gradle 实际解析的编译器和界面库版本，验证 Debug、Release 构建和 Lint，并在 API 37 回归检查已有工作区、会话和主要页面。
+
 GitHub 试用分发由 `v*` 标签触发。使用仓库签名 Secrets 构建并验签，验收时核对 Release 的 `pace.apk` 和首页下载入口。配置见[发布说明](app/README.md#github-actions-发布)。
 
 标签推送没有触发工作流时，可从 Actions 手动指定已推送的标签补发。
