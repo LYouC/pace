@@ -57,6 +57,7 @@ internal class TodayViewModel(
         )
 
     suspend fun editTask(edit: TaskEdit) = workspace.editTask(edit)
+    suspend fun moveToToday(task: TaskReference, date: LocalDate) = workspace.moveToToday(task, date)
     suspend fun setCompleted(task: TaskReference, done: Boolean, due: LocalDate?) =
         workspace.setTaskCompleted(task, done, due)
     fun deleteTasks(management: TaskManagement, requests: List<TaskDeletionRequest>) {

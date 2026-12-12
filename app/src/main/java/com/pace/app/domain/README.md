@@ -4,5 +4,6 @@
 - [WorkspaceCalendar.kt](WorkspaceCalendar.kt) 从同一次时钟采样读取设备本地日期、时区和跨日等待时间。
 - [WorkspaceChange.kt](WorkspaceChange.kt) 按顶层任务汇总预演差异，包含重要性和「显示进度」的改动。显示开关随任务资料保存，进度数值由独立的任务或轮次记录提供。
 - [Task.kt](Task.kt) 负责任务树、版本、日期、完成联动和权重。写入时只有顶层任务可以新增一级步骤，已有嵌套记录按原归属处理。任务预计日期、队列日期、重复应做日和实际完成日是独立概念。
+- `Workspace.moveToToday` 在写入事务内核对设备日期，`TaskTree.moveToToday` 校验版本和操作资格，将一次性顶层任务的预计开始日移到今天，已有预计结束日按相同天数平移。保留步骤、进度及全部安排记录。
 - [TodayPlan.kt](TodayPlan.kt) 按顶层任务建立今日队列，步骤随父任务呈现。跨天待推进读取最新有效安排，暂移后恢复原范围。
 - [RepeatPlan.kt](RepeatPlan.kt) 按父任务确定可操作轮次。步骤在同一轮保存自己的进度，父任务完成时计次，父任务可补做的轮次也支持逐项补勾。

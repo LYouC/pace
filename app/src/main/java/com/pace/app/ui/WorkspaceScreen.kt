@@ -184,7 +184,7 @@ internal fun WorkspaceScreen(
             state, theme, preference, workbench::setTheme, workbench::savePreference,
             model::editTask, model::setCompleted, model::deleteTasks,
             energy?.value, workbench::reportEnergy, model::changeToday, model::setProgress, model::changeRepeat,
-            agent, modelSettings, applyDetailAction = model::applyDetailAction,
+            agent, modelSettings, moveToToday = model::moveToToday, applyDetailAction = model::applyDetailAction,
             agentExecutionMode = agentExecutionMode, onAgentExecutionModeChange = workbench::setAgentExecutionMode,
             skipTodayActions = model.skipTodayActions,
             todayManagement = model.todayManagement, taskListManagement = model.taskListManagement,
@@ -210,6 +210,7 @@ private fun WorkspaceContent(
     changeRepeat: suspend (TaskReference, LocalDate, RepeatAction) -> TaskResult = { _, _, _ -> TaskResult.Saved },
     agent: AgentCoordinator? = null,
     modelSettings: ModelSettingsStore? = null,
+    moveToToday: suspend (TaskReference, LocalDate) -> TaskResult = { _, _ -> TaskResult.Saved },
     agentExecutionMode: AgentExecutionMode = AgentExecutionMode.ConfirmEachTime,
     onAgentExecutionModeChange: (AgentExecutionMode) -> Unit = {},
     applyDetailAction: (suspend (TaskReference, DetailAction, LocalDate, LocalDate?, List<TaskReference>?) -> DetailActionResult)? = null,
@@ -281,6 +282,9 @@ private fun WorkspaceContent(
     }
     val taskAction: (Task, TodayAction) -> Unit = { task, action ->
         writes.submit { changeToday(task.reference, state.date, action) }
+    }
+    fun moveTaskToToday(task: Task) {
+        writes.submit { moveToToday(task.reference, state.date) }
     }
     fun changeProgress(task: Task, progress: Int) {
         writes.submit {
@@ -386,7 +390,7 @@ private fun WorkspaceContent(
                     composable(MainPage.Today.route) {
                         TodayPage(
                             state, energy, onEnergyChange, openNewTask, openTask,
-                            { task, done -> toggleTask(task, done) }, { deleteTasks(todayManagement, it) }, taskAction,
+                            { task, done -> toggleTask(task, done) }, { deleteTasks(todayManagement, it) }, taskAction, ::moveTaskToToday,
                             { task, progress -> changeProgress(task, progress) }, repeatAction, requestSkip,
                             todayManagement,
                             restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Today }.orEmpty(),
@@ -395,7 +399,7 @@ private fun WorkspaceContent(
                     }
                     composable(MainPage.Tasks.route) {
                         TaskListPage(
-                            state, openNewTask, openTask, ::toggleTask, { deleteTasks(taskListManagement, it) }, taskAction,
+                            state, openNewTask, openTask, ::toggleTask, { deleteTasks(taskListManagement, it) }, taskAction, ::moveTaskToToday,
                             ::changeProgress, repeatAction, taskListManagement,
                             modifier = Modifier.consumeWindowInsets(padding),
                             restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Tasks }.orEmpty(),

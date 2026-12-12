@@ -187,6 +187,7 @@ internal fun TodayPage(
     onToggle: (Task, Boolean) -> Unit,
     onDelete: (List<TaskDeletionRequest>) -> Unit,
     onTodayAction: (Task, TodayAction) -> Unit,
+    onMoveToToday: (Task) -> Unit,
     onProgress: (Task, Int) -> Unit,
     onRepeatAction: (Task, RepeatAction) -> Unit,
     onSkipSelected: (List<TaskReference>) -> Unit,
@@ -273,7 +274,7 @@ internal fun TodayPage(
         items(plan.pendingGroups, key = { "group/${it.root.id}" }) { group ->
             TodayDropRegion(drag, "pending/${group.root.id}", TodayAction.Enqueue, Modifier.animateItem()) { highlighted ->
                 TodayTaskCard(
-                    group, plan, tree, onOpen, onToggle, onTodayAction, onProgress,
+                    group, plan, tree, onOpen, onToggle, onTodayAction, onMoveToToday, onProgress,
                     state, onRepeatAction,
                     selected = if (managing) selectedIds else null,
                     drag = drag,
@@ -305,7 +306,7 @@ internal fun TodayPage(
         items(plan.recentGroups, key = { "group/${it.root.id}" }) { group ->
             TodayDropRegion(drag, "recent/${group.root.id}", TodayAction.Defer, Modifier.animateItem()) { highlighted ->
                 TodayTaskCard(
-                    group, plan, tree, onOpen, onToggle, onTodayAction, onProgress,
+                    group, plan, tree, onOpen, onToggle, onTodayAction, onMoveToToday, onProgress,
                     state, onRepeatAction,
                     drag = drag,
                     dropHighlighted = highlighted,
@@ -331,6 +332,7 @@ private fun TodayTaskCard(
     onOpen: (Task) -> Unit,
     onToggle: (Task, Boolean) -> Unit,
     onTodayAction: (Task, TodayAction) -> Unit,
+    onMoveToToday: (Task) -> Unit,
     onProgress: (Task, Int) -> Unit,
     state: TodayUiState,
     onRepeatAction: (Task, RepeatAction) -> Unit,
@@ -357,7 +359,7 @@ private fun TodayTaskCard(
                     Modifier.todayDragHandle(drag, task, action)
                 } else Modifier
                 TaskCardItem(
-                    row, plan.date, onOpen, onToggle, tree, plan, onTodayAction, onProgress,
+                    row, plan.date, onOpen, onToggle, tree, plan, onTodayAction, onMoveToToday, onProgress,
                     state.repeating[task.id], onRepeatAction, onShowHistory,
                     first = index == 0, last = index == cardRows.lastIndex, highlighted = dropHighlighted,
                     onDelete = if (selected == null) { { onDelete(task) } } else null,
@@ -396,6 +398,7 @@ internal fun TaskListPage(
     onToggle: (Task, Boolean) -> Unit,
     onDelete: (List<TaskDeletionRequest>) -> Unit,
     onTodayAction: (Task, TodayAction) -> Unit,
+    onMoveToToday: (Task) -> Unit,
     onProgress: (Task, Int) -> Unit,
     onRepeatAction: (Task, RepeatAction) -> Unit,
     management: TaskManagement,
@@ -503,7 +506,7 @@ internal fun TaskListPage(
             val last = taskRows.getOrNull(index + 1)?.groupId != row.groupId
             TaskCardItem(
                 row, state.date, onOpen, onToggle,
-                tree, plan, onTodayAction, onProgress,
+                tree, plan, onTodayAction, onMoveToToday, onProgress,
                 state.repeating[task.id], onRepeatAction, { repeatHistoryTaskId = it.id },
                 first = first, last = last,
                 modifier = Modifier.animateItem().padding(top = if (first) 8.dp else 0.dp),
@@ -698,6 +701,7 @@ private fun TaskCardItem(
     tree: TaskTree,
     plan: TodayPlan,
     onTodayAction: (Task, TodayAction) -> Unit,
+    onMoveToToday: (Task) -> Unit,
     onProgress: (Task, Int) -> Unit,
     repeat: RepeatStatus?,
     onRepeatAction: (Task, RepeatAction) -> Unit,
@@ -852,6 +856,12 @@ private fun TaskCardItem(
                         text = { Text("编辑$kind") },
                         onClick = { menu = false; onOpen(task) },
                     )
+                    if (task.canMoveToToday(today)) {
+                        DropdownMenuItem(
+                            text = { Text("移动到今天") },
+                            onClick = { menu = false; onMoveToToday(task) },
+                        )
+                    }
                     plan.actions(task).forEach { action ->
                         DropdownMenuItem(
                             text = { Text(action.label(task.id == plan.focusedId, plan.willShowInRecent(task))) },

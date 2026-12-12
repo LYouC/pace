@@ -50,6 +50,10 @@ internal class Workspace(
     suspend fun read(date: LocalDate): WorkspaceView = WorkspaceView(storage.readSnapshot(), date)
 
     suspend fun editTask(edit: TaskEdit) = storage.update { it.edit(edit, today()) }
+    suspend fun moveToToday(task: TaskReference, date: LocalDate) = storage.update { current ->
+        if (date != today()) throw InvalidTask(TaskError.DateChanged)
+        current.copy(tasks = TaskTree(current.tasks).moveToToday(task, date))
+    }
     suspend fun deleteTasks(requests: List<TaskDeletionRequest>) = deleteTaskBranches(requests, today, storage::update)
     suspend fun setTaskCompleted(task: TaskReference, done: Boolean, repeatDue: LocalDate? = null) =
         storage.update { it.updateProgress(task, if (done) 4 else 0, repeatDue, today(), completion = true) }

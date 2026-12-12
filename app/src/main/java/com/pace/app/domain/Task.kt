@@ -1,6 +1,7 @@
 package com.pace.app.domain
 
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 internal const val MaxTaskTitleLength = 200
@@ -23,6 +24,9 @@ internal data class Task(
 ) {
     val done: Boolean get() = progress == 4
     val reference: TaskReference get() = TaskReference(id, version)
+
+    fun canMoveToToday(today: LocalDate): Boolean =
+        parentId == null && repeatSchedule == null && expectedStart != null && expectedStart != today
 }
 
 internal data class TaskReference(val id: String, val version: Long)
@@ -136,6 +140,18 @@ internal class TaskTree(private val tasks: List<Task>) {
             }
         }
         return updated + added
+    }
+
+    fun moveToToday(reference: TaskReference, today: LocalDate): List<Task> {
+        val task = checked(reference)
+        if (!task.canMoveToToday(today)) throw InvalidTask(TaskError.ArrangementUnavailable)
+        val shift = ChronoUnit.DAYS.between(task.expectedStart, today)
+        val moved = task.copy(
+            expectedStart = today,
+            expectedEnd = task.expectedEnd?.plusDays(shift),
+            version = task.version + 1,
+        )
+        return tasks.map { if (it.id == task.id) moved else it }
     }
 
     fun setCompleted(reference: TaskReference, done: Boolean): List<Task> {

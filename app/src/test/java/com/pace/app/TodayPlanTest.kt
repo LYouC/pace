@@ -26,6 +26,60 @@ class TodayPlanTest {
     private val date = LocalDate.of(2026, 12, 3)
 
     @Test
+    fun moveToTodayShiftsBothDatesAcrossLeapDayAndKeepsTheOriginalQueueEntry() = runBlocking {
+        val start = LocalDate.of(2024, 2, 28)
+        val task = Task("report", "报告", expectedStart = start, expectedEnd = LocalDate.of(2024, 3, 1),
+            version = 3, showProgress = true, description = "草稿")
+        val step = Task("step", "整理资料", parentId = task.id, progress = 4)
+        val entry = Arrangement(date.minusDays(2), task.id, 5, "核对数据", focused = true)
+        val before = WorkspaceSnapshot(listOf(task, step), arrangements = listOf(entry))
+        val workspace = InMemoryWorkspace(before) { date }
+
+        assertTrue(task.canMoveToToday(date))
+        assertEquals(TaskResult.Saved, workspace.operations.moveToToday(task.reference, date))
+        val moved = task.copy(expectedStart = date, expectedEnd = date.plusDays(2), version = 4)
+        assertEquals(before.copy(tasks = listOf(moved, step)), workspace.readSnapshot())
+        assertEquals(moved, workspace.operations.read(date).plan.pendingGroups.single().root)
+    }
+
+    @Test
+    fun moveToTodayBringsFutureDatesForwardWithoutCreatingAnEndOrQueueEntry() = runBlocking {
+        val start = date.plusDays(40)
+        for (days in listOf(null, 0L, 5L)) {
+            val task = Task("report", "报告", expectedStart = start, expectedEnd = days?.let(start::plusDays), progress = 2)
+            val workspace = InMemoryWorkspace(WorkspaceSnapshot(listOf(task))) { date }
+            assertEquals(TaskResult.Saved, workspace.operations.moveToToday(task.reference, date))
+            val moved = task.copy(expectedStart = date, expectedEnd = days?.let(date::plusDays), version = 1)
+            assertEquals(moved, workspace.operations.read(date).plan.recentGroups.single().root)
+            assertTrue(workspace.readSnapshot().arrangements.isEmpty())
+        }
+    }
+
+    @Test
+    fun moveToTodayRejectsMissingStartIneligibleTasksAndStaleCommands() = runBlocking {
+        val task = Task("report", "报告", expectedStart = date.minusDays(1))
+        val ineligible = listOf(
+            task.copy(id = "endOnly", expectedStart = null, expectedEnd = date.plusDays(1)),
+            task.copy(id = "undated", expectedStart = null),
+            task.copy(id = "today", expectedStart = date),
+            task.copy(id = "step", parentId = task.id),
+            task.copy(id = "repeat", repeatSchedule = RepeatSchedule(RepeatRule(RepeatFrequency.Daily), date)),
+        )
+        val before = WorkspaceSnapshot(ineligible + task)
+        val workspace = InMemoryWorkspace(before) { date }
+        for (other in ineligible) {
+            assertTrue(!other.canMoveToToday(date))
+            assertEquals(TaskResult.Failed(TaskError.ArrangementUnavailable),
+                workspace.operations.moveToToday(other.reference, date))
+        }
+        assertEquals(TaskResult.Failed(TaskError.DateChanged),
+            workspace.operations.moveToToday(task.reference, date.minusDays(1)))
+        assertEquals(TaskResult.Failed(TaskError.Changed),
+            workspace.operations.moveToToday(task.reference.copy(version = 1), date))
+        assertEquals(before, workspace.readSnapshot())
+    }
+
+    @Test
     fun expectedIntervalIncludesBothEndsAndMiddleWithoutQueueEntries() {
         val task = Task("report", "报告", expectedStart = date.minusDays(1), expectedEnd = date.plusDays(1))
         for (day in listOf(date.minusDays(1), date, date.plusDays(1))) {
