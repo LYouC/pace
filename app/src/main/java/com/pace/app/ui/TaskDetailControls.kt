@@ -1,5 +1,8 @@
 package com.pace.app.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,11 +17,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -36,12 +42,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 private val DetailIconSize = 18.dp
+
+@Composable
+internal fun DetailGroup(content: @Composable () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) { content() }
+    }
+}
 
 @Composable
 internal fun DetailIcon(image: ImageVector) {
@@ -117,23 +132,32 @@ internal fun <T> DetailSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        val selected = labelOf(value)
+        val selectedLabel = labelOf(value)
+        val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180))
         DetailLine(
             Modifier.clickable(role = Role.Button) { expanded = true }.semantics {
                 contentDescription = label
-                stateDescription = selected
+                stateDescription = selectedLabel
             },
             icon,
         ) {
-            Text(selected, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            DetailIcon(Icons.Outlined.KeyboardArrowDown)
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(selectedLabel, Modifier.weight(1f), textAlign = TextAlign.End,
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(DetailIconSize).rotate(angle),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
-                DropdownMenuItem(text = { Text(labelOf(option)) }, onClick = {
-                    expanded = false
-                    onChange(option)
-                })
+                DropdownMenuItem(
+                    text = { Text(labelOf(option)) },
+                    trailingIcon = { if (option == value) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = if (option == value) Modifier.semantics { selected = true } else Modifier,
+                    onClick = {
+                        expanded = false
+                        onChange(option)
+                    },
+                )
             }
         }
     }

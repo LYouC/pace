@@ -15,7 +15,7 @@ import com.pace.app.domain.TaskTree
 
 private const val MaxStepIndentation = 3
 internal val TaskStatusTargetSize = 48.dp
-internal val TaskStatusMarkSize = 18.dp
+internal val TaskStatusMarkSize = 20.dp
 
 internal data class TaskCardRow(
     val task: Task,

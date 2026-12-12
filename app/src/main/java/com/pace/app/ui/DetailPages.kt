@@ -3,7 +3,12 @@ package com.pace.app.ui
 import android.app.DatePickerDialog
 import android.content.DialogInterface
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,9 +24,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -32,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DateRange
@@ -39,12 +46,10 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,10 +57,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,13 +76,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -93,35 +99,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.pace.app.domain.Arrangement as TaskArrangement
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pace.app.domain.DetailAction
-import com.pace.app.domain.DetailActionResult
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pace.app.R
 import com.pace.app.agent.AgentExecutionMode
 import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.ThemeMode
-import com.pace.app.domain.Task
-import com.pace.app.domain.TaskDeletionRequest
+import com.pace.app.displayLabel
+import com.pace.app.domain.Arrangement as TaskArrangement
+import com.pace.app.domain.DetailAction
+import com.pace.app.domain.DetailActionResult
 import com.pace.app.domain.Importance
 import com.pace.app.domain.MaxTaskTitleLength
 import com.pace.app.domain.RepeatEvent
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.RepeatStatus
-import com.pace.app.displayLabel
-import com.pace.app.R
+import com.pace.app.domain.Task
+import com.pace.app.domain.TaskDeletionRequest
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskResult
 import java.math.BigDecimal
-import java.time.LocalDate
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -147,18 +154,11 @@ internal fun SettingsPage(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PageHeading("设置")
-        HorizontalDivider()
         OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, colors.outlineVariant)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SectionHeading("工作台")
                 Text("主题", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                ChoiceMenu(theme, ThemeMode.entries, {
-                    when (it) {
-                        ThemeMode.System -> "跟随系统"
-                        ThemeMode.Light -> "浅色"
-                        ThemeMode.Dark -> "深色"
-                    }
-                }, modifier = Modifier.fillMaxWidth(), accessibilityLabel = "主题", alignEnd = true, onChange = onThemeChange)
+                ThemeSelector(theme, onThemeChange)
                 Text("明确偏好", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 OutlinedTextField(
                     value = draft,
@@ -168,19 +168,20 @@ internal fun SettingsPage(
                     },
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "明确偏好" },
                     placeholder = { Text("例如，上午适合专注，晚上留出休息时间。") },
-                    minLines = 3, shape = RoundedCornerShape(6.dp),
+                    minLines = 3, shape = controlShape,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = colors.background,
                         unfocusedContainerColor = colors.background,
+                        unfocusedBorderColor = colors.outlineVariant,
                     ),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    Button(shape = RoundedCornerShape(6.dp), onClick = {
+                    Button(shape = controlShape, onClick = {
                         focus.clearFocus()
                         onSavePreference(draft)
                         saved = true
                     }) { Text("保存设置") }
-                    if (saved) {
+                    AnimatedVisibility(saved) {
                         Text("已保存到本机", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
@@ -200,6 +201,7 @@ internal fun SettingsPage(
                         AgentExecutionMode.ConfirmEachTime -> "先查看调整卡，再决定是否应用。"
                         AgentExecutionMode.Direct -> "Agent 直接应用改动，并在对话里告知结果。"
                     },
+                    modifier = Modifier.animateContentSize(tween(180)),
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 )
             }
@@ -227,6 +229,36 @@ internal fun SettingsPage(
         }) { Text("数据与隐私") }
     }
     if (showDataUsage) DataUsageDialog { showDataUsage = false }
+}
+
+@Composable
+private fun ThemeSelector(theme: ThemeMode, onThemeChange: (ThemeMode) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceContainer, controlShape).padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            val selected = mode == theme
+            val background by animateColorAsState(if (selected) colors.primary else colors.surfaceContainer, tween(180))
+            val foreground by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, tween(180))
+            Box(
+                Modifier.weight(if (mode == ThemeMode.System) 1.5f else 1f)
+                    .clip(RoundedCornerShape(10.dp)).background(background)
+                    .selectable(selected, role = Role.RadioButton) { onThemeChange(mode) }.heightIn(min = 48.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    when (mode) {
+                        ThemeMode.System -> "跟随系统"
+                        ThemeMode.Light -> "浅色"
+                        ThemeMode.Dark -> "深色"
+                    },
+                    textAlign = TextAlign.Center, color = foreground, style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -450,190 +482,192 @@ internal fun TaskDetailsPage(
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val branchColor = MaterialTheme.colorScheme.outlineVariant
-            val nameBranch = if (canAddSteps || steps.isNotEmpty()) Modifier.detailParentBranch(branchColor) else Modifier
-            DetailLine(nameBranch, icon = { DetailIcon(Icons.Outlined.Edit) }) {
-                DetailTextInput(
-                    label = "${kind}名称",
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        nameError = null
-                    },
-                    modifier = Modifier.weight(1f).bringIntoViewRequester(nameField),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    validation = nameError,
-                )
-            }
-            steps.forEachIndexed { index, step ->
-                key(step.id) {
-                    val last = !canAddSteps && index == steps.lastIndex
-                    Column(Modifier.detailBranch(branchColor, last).padding(start = 26.dp)) {
-                        DetailLine(Modifier.clickable(enabled = !saving, role = Role.Button) { onOpenTask(step) }) {
-                            Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            DetailIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight)
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
-            stepDrafts.forEachIndexed { index, step ->
-                val focusRequester = remember { FocusRequester() }
-                val invalid = index == invalidStepIndex
-                LaunchedEffect(nextFocus) {
-                    if (nextFocus == index) {
-                        focusRequester.requestFocus()
-                        nextFocus = null
-                        keyboard?.show()
-                    }
-                }
-                DetailTextInput(
-                    label = "步骤 ${steps.size + index + 1}",
-                    value = step,
-                    onValueChange = {
-                        newSteps = ArrayList(newSteps).apply { this[index] = it }
-                        if (invalid) invalidStepIndex = -1
-                    },
-                    modifier = Modifier.fillMaxWidth().detailBranch(branchColor).padding(start = 26.dp).focusRequester(focusRequester)
-                        .then(if (invalid) Modifier.bringIntoViewRequester(invalidStepField) else Modifier),
-                    validation = if (invalid) "步骤名称最多 $MaxTaskTitleLength 个字符" else null,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = {
-                        when {
-                            index < newSteps.lastIndex -> nextFocus = index + 1
-                            step.isNotBlank() -> addStep()
-                            else -> focusManager.clearFocus()
-                        }
-                    }),
-                )
-            }
-            if (canAddSteps) {
-                DetailLine(
-                    Modifier.detailBranch(branchColor, last = true).padding(start = 26.dp)
-                        .clickable(enabled = !saving, role = Role.Button, onClick = addStep),
-                ) {
-                    Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
-                    Text("添加步骤", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            HorizontalDivider(Modifier.padding(top = 4.dp))
-            DetailSelector("重要性", importance, listOf(null) + Importance.entries, { it.displayLabel() }, icon = {
-                Icon(painterResource(R.drawable.ic_task_flag), null, Modifier.height(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }) { importance = it }
-            HorizontalDivider()
-            if (task?.parentId == null) {
-                if (frequency == null) {
-                    DateRangeFields(
-                        "预计", start, end, today, dateError, Modifier.bringIntoViewRequester(dateFields),
-                        onStart = {
-                            start = it
-                            dateError = null
+            DetailGroup {
+                val branchColor = MaterialTheme.colorScheme.outlineVariant
+                val nameBranch = if (canAddSteps || steps.isNotEmpty()) Modifier.detailParentBranch(branchColor) else Modifier
+                DetailLine(nameBranch, icon = { DetailIcon(Icons.Outlined.Edit) }) {
+                    DetailTextInput(
+                        label = "${kind}名称",
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            nameError = null
                         },
-                        onEnd = {
-                            end = it
-                            dateError = null
-                        },
+                        modifier = Modifier.weight(1f).bringIntoViewRequester(nameField),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        validation = nameError,
                     )
-                    HorizontalDivider()
                 }
-                DetailSelector("重复规则", frequency, listOf(null) + RepeatFrequency.entries, { it.label() },
-                    icon = { DetailIcon(Icons.Outlined.Refresh) }) {
-                    frequency = it
-                    dateError = null
-                }
-                when (frequency) {
-                    null, RepeatFrequency.Daily -> Unit
-                    RepeatFrequency.Weekly -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DayOfWeek.entries.forEachIndexed { index, day ->
-                            val mask = 1 shl day.ordinal
-                            FilterChip(
-                                selected = weekdays and mask != 0,
-                                onClick = { weekdays = weekdays xor mask },
-                                label = { Text("周${"一二三四五六日"[index]}") },
-                            )
-                        }
-                    }
-                    RepeatFrequency.DateRange -> {
-                        DateRangeFields(
-                            "重复", repeatStart, repeatEnd, today, dateError, Modifier.bringIntoViewRequester(dateFields),
-                            onStart = {
-                                repeatStart = it
-                                dateError = null
-                            },
-                            onEnd = {
-                                repeatEnd = it
-                                dateError = null
-                            },
-                        )
-                        val first = repeatStart?.let(LocalDate::parse)
-                        val last = repeatEnd?.let(LocalDate::parse)
-                        if (first != null && last != null && first <= last) {
-                            Text(
-                                "共 ${ChronoUnit.DAYS.between(first, last) + 1} 天，每天一次",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                }
-            } else {
-                inheritedRule?.let { rule ->
-                    Text("沿用上级任务的重复规则 · ${rule.displayLabel()}", style = MaterialTheme.typography.bodyMedium)
-                }
-                OutlinedTextField(
-                    value = weight,
-                    onValueChange = {
-                        weight = it
-                        weightError = null
-                    },
-                    modifier = Modifier.fillMaxWidth().bringIntoViewRequester(weightField),
-                    label = { Text("步骤权重") },
-                    isError = weightError != null,
-                    supportingText = {
-                        val hint = if (automaticWeight != null) "留空后分配 $automaticWeight%" else "留空分配平均权重"
-                        Text(weightError ?: "0.01 至 0.99，$hint", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                )
-            }
-            HorizontalDivider()
-            DetailLine(icon = { DetailIcon(Icons.Outlined.Menu) }) {
-                DetailTextInput("说明", description, { description = it }, Modifier.weight(1f), singleLine = false)
-            }
-            HorizontalDivider()
-            todayArrangement?.let {
-                Text(it.scopeLabel(today), Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.bodySmall)
-            }
-            if (task != null && repeat != null) RepeatDates(task, repeat, today)
-            if (steps.isNotEmpty() || stepDrafts.any(String::isNotBlank)) {
-                val percent = if (steps.isEmpty() && task?.done != true) 0 else currentPercent
-                DetailProgressSummary(name, percent)
-            } else {
-                if (task?.parentId == null) {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(value = showProgress, role = Role.Switch, onValueChange = { showProgress = it }),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("显示进度")
-                        Switch(checked = showProgress, onCheckedChange = null)
-                    }
-                }
-                if ((showProgress || task?.parentId != null) && !locked && repeat?.canAct != false && frequency == originalRule?.frequency) {
-                    TaskProgressRow(name, progress * 25) {
-                        key(repeat?.due) {
-                            ProgressStageMenu(name, progress) {
-                                savedProgress = task?.progress ?: 0
-                                draftDue = repeat?.due?.toString()
-                                progress = it
+                steps.forEachIndexed { index, step ->
+                    key(step.id) {
+                        val last = !canAddSteps && index == steps.lastIndex
+                        Column(Modifier.detailBranch(branchColor, last).padding(start = 30.dp)) {
+                            DetailLine(Modifier.clickable(enabled = !saving, role = Role.Button) { onOpenTask(step) }) {
+                                Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                DetailIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight)
                             }
                         }
                     }
-                } else if (showProgress || task?.parentId != null) {
-                    DetailProgressSummary(name, currentPercent)
+                }
+                stepDrafts.forEachIndexed { index, step ->
+                    val focusRequester = remember { FocusRequester() }
+                    val invalid = index == invalidStepIndex
+                    LaunchedEffect(nextFocus) {
+                        if (nextFocus == index) {
+                            focusRequester.requestFocus()
+                            nextFocus = null
+                            keyboard?.show()
+                        }
+                    }
+                    DetailTextInput(
+                        label = "步骤 ${steps.size + index + 1}",
+                        value = step,
+                        onValueChange = {
+                            newSteps = ArrayList(newSteps).apply { this[index] = it }
+                            if (invalid) invalidStepIndex = -1
+                        },
+                        modifier = Modifier.fillMaxWidth().detailBranch(branchColor).padding(start = 30.dp, top = 4.dp, bottom = 4.dp).focusRequester(focusRequester)
+                            .then(if (invalid) Modifier.bringIntoViewRequester(invalidStepField) else Modifier),
+                        validation = if (invalid) "步骤名称最多 $MaxTaskTitleLength 个字符" else null,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = {
+                            when {
+                                index < newSteps.lastIndex -> nextFocus = index + 1
+                                step.isNotBlank() -> addStep()
+                                else -> focusManager.clearFocus()
+                            }
+                        }),
+                    )
+                }
+                if (canAddSteps) {
+                    DetailLine(
+                        Modifier.detailBranch(branchColor, last = true).padding(start = 26.dp)
+                            .clickable(enabled = !saving, role = Role.Button, onClick = addStep),
+                    ) {
+                        Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
+                        Text("添加步骤", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            DetailGroup {
+                DetailSelector("重要性", importance, listOf(null) + Importance.entries, { it.displayLabel() }, icon = {
+                    Icon(painterResource(R.drawable.ic_task_flag), null, Modifier.height(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }) { importance = it }
+                HorizontalDivider(Modifier.padding(start = 28.dp))
+                if (task?.parentId == null) {
+                    AnimatedVisibility(frequency == null) {
+                        Column {
+                            DateRangeFields(
+                                "预计", start, end, today, dateError, Modifier.bringIntoViewRequester(dateFields),
+                                onStart = {
+                                    start = it
+                                    dateError = null
+                                },
+                                onEnd = {
+                                    end = it
+                                    dateError = null
+                                },
+                            )
+                            HorizontalDivider(Modifier.padding(start = 28.dp))
+                        }
+                    }
+                    DetailSelector("重复规则", frequency, listOf(null) + RepeatFrequency.entries, { it.label() },
+                        icon = { DetailIcon(Icons.Outlined.Refresh) }) {
+                        frequency = it
+                        dateError = null
+                    }
+                    Column(Modifier.fillMaxWidth().animateContentSize(tween(210))) {
+                        when (frequency) {
+                            null, RepeatFrequency.Daily -> Unit
+                            RepeatFrequency.Weekly -> WeekdayPicker(weekdays) { weekdays = it }
+                            RepeatFrequency.DateRange -> {
+                                DateRangeFields(
+                                    "重复", repeatStart, repeatEnd, today, dateError, Modifier.bringIntoViewRequester(dateFields),
+                                    onStart = {
+                                        repeatStart = it
+                                        dateError = null
+                                    },
+                                    onEnd = {
+                                        repeatEnd = it
+                                        dateError = null
+                                    },
+                                )
+                                val first = repeatStart?.let(LocalDate::parse)
+                                val last = repeatEnd?.let(LocalDate::parse)
+                                if (first != null && last != null && first <= last) {
+                                    Text(
+                                        "共 ${ChronoUnit.DAYS.between(first, last) + 1} 天，每天一次",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    inheritedRule?.let { rule ->
+                        Text("沿用上级任务的重复规则 · ${rule.displayLabel()}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    OutlinedTextField(
+                        value = weight,
+                        onValueChange = {
+                            weight = it
+                            weightError = null
+                        },
+                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(weightField),
+                        label = { Text("步骤权重") },
+                        isError = weightError != null,
+                        supportingText = {
+                            val hint = if (automaticWeight != null) "留空后分配 $automaticWeight%" else "留空分配平均权重"
+                            Text(weightError ?: "0.01 至 0.99，$hint", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                    )
+                }
+                HorizontalDivider(Modifier.padding(start = 28.dp))
+                DetailLine(icon = { DetailIcon(Icons.Outlined.Menu) }) {
+                    DetailTextInput("说明", description, { description = it }, Modifier.weight(1f), singleLine = false)
+                }
+            }
+            DetailGroup {
+                todayArrangement?.let {
+                    Text(it.scopeLabel(today), Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (task != null && repeat != null) RepeatDates(task, repeat, today)
+                if (steps.isNotEmpty() || stepDrafts.any(String::isNotBlank)) {
+                    val percent = if (steps.isEmpty() && task?.done != true) 0 else currentPercent
+                    DetailProgressSummary(name, percent)
+                } else {
+                    if (task?.parentId == null) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .toggleable(value = showProgress, role = Role.Switch, onValueChange = { showProgress = it }),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("显示进度", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = showProgress, onCheckedChange = null)
+                        }
+                    }
+                    AnimatedVisibility(showProgress || task?.parentId != null) {
+                        if (!locked && repeat?.canAct != false && frequency == originalRule?.frequency) {
+                            TaskProgressRow(name, progress * 25) {
+                                key(repeat?.due) {
+                                    ProgressStageMenu(name, progress) {
+                                        savedProgress = task?.progress ?: 0
+                                        draftDue = repeat?.due?.toString()
+                                        progress = it
+                                    }
+                                }
+                            }
+                        } else {
+                            DetailProgressSummary(name, currentPercent)
+                        }
+                    }
                 }
             }
             error?.let { message ->
@@ -651,12 +685,10 @@ internal fun TaskDetailsPage(
             mergeNotice?.let {
                 Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (task != null && onAction != null && !locked && repeat?.canAct != false) {
-                TextButton(enabled = !saving, onClick = {
-                    executeAction(if (task.done) DetailAction.Restore else DetailAction.Complete, null)
-                }) { Text(if (task.done) "恢复$kind" else "完成$kind") }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (task != null && onAction != null && captureDeletion != null) {
                     TextButton(enabled = !saving, onClick = {
                         deletion = listOf(captureDeletion(TaskReference(task.id, draftVersion())))
@@ -665,8 +697,13 @@ internal fun TaskDetailsPage(
                 } else {
                     TextButton(onClick = onBack, enabled = !saving) { Text("取消") }
                 }
-                Spacer(Modifier.weight(1f))
-                Button(shape = RoundedCornerShape(8.dp), enabled = !saving && !versionConflict, onClick = {
+                if (task != null && onAction != null && !locked && repeat?.canAct != false) {
+                    TextButton(enabled = !saving, onClick = {
+                        executeAction(if (task.done) DetailAction.Restore else DetailAction.Complete, null)
+                    }) { Text(if (task.done) "恢复$kind" else "完成$kind") }
+                }
+                Button(modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    shape = controlShape, enabled = !saving && !versionConflict, onClick = {
                     error = null
                     val titleLength = name.trim().length
                     nameError = when {
@@ -883,7 +920,7 @@ internal fun TaskWriteInProgress(title: String) {
 @Composable
 private fun DetailProgressSummary(title: String, percent: Int) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -907,6 +944,36 @@ private fun RepeatFrequency?.label(): String = when (this) {
 }
 
 @Composable
+private fun WeekdayPicker(weekdays: Int, onChange: (Int) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 48.dp * 7) 7 else 4
+        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = columns) {
+            DayOfWeek.entries.forEach { day ->
+                val mask = 1 shl day.ordinal
+                val chosen = weekdays and mask != 0
+                val colors = MaterialTheme.colorScheme
+                val fill by animateColorAsState(if (chosen) colors.primary else colors.surfaceContainer, tween(160))
+                val textColor by animateColorAsState(if (chosen) colors.onPrimary else colors.onSurface, tween(160))
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp)
+                        .toggleable(chosen, role = Role.Checkbox) { onChange(weekdays xor mask) }
+                        .padding(3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val label = "周${"一二三四五六日"[day.ordinal]}"
+                    Text(
+                        if (columns == 7) label.last().toString() else label,
+                        Modifier.fillMaxWidth().background(fill, controlShape).padding(vertical = 8.dp)
+                            .clearAndSetSemantics { text = AnnotatedString(label) },
+                        style = MaterialTheme.typography.labelMedium, color = textColor, textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DateRangeFields(
     prefix: String,
     start: String?,
@@ -921,7 +988,8 @@ private fun DateRangeFields(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val sideBySide = maxWidth >= 278.dp * LocalDensity.current.fontScale
             if (sideBySide) {
-                DetailLine(icon = { DetailIcon(Icons.Outlined.DateRange) }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ExpectedDateField("${prefix}开始", start, today, Modifier.weight(1f), onChange = onStart)
                     DetailIcon(Icons.AutoMirrored.Outlined.ArrowForward)
                     ExpectedDateField("${prefix}结束", end, today, Modifier.weight(1f), onChange = onEnd)
@@ -929,7 +997,7 @@ private fun DateRangeFields(
             } else {
                 Column {
                     ExpectedDateField("${prefix}开始", start, today, Modifier, showLabel = true, onChange = onStart)
-                    HorizontalDivider()
+                    HorizontalDivider(Modifier.padding(start = 28.dp))
                     ExpectedDateField("${prefix}结束", end, today, Modifier, showLabel = true, onChange = onEnd)
                 }
             }
@@ -977,7 +1045,10 @@ private fun ExpectedDateField(
             }
         }
     }
-    DetailLine(modifier.clickable(role = Role.Button) { pendingDate = (confirmedDate ?: today).toString() }) {
+    DetailLine(
+        modifier.clickable(role = Role.Button) { pendingDate = (confirmedDate ?: today).toString() },
+        icon = { DetailIcon(Icons.Outlined.DateRange) },
+    ) {
         val displayDate = value?.replace('-', '/')
         val displayValue = when {
             displayDate == null -> label
@@ -992,7 +1063,6 @@ private fun ExpectedDateField(
             style = MaterialTheme.typography.bodySmall,
             color = if (value == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         )
-        DetailIcon(Icons.Outlined.DateRange)
     }
 }
 
@@ -1030,6 +1100,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = colors.background,
         unfocusedContainerColor = colors.background,
+        unfocusedBorderColor = colors.outlineVariant,
         disabledContainerColor = colors.background,
     )
     LaunchedEffect(write) {
@@ -1050,7 +1121,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
     )) {
         Surface(
             Modifier.imePadding().padding(14.dp).widthIn(max = 440.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp), color = colors.surface,
+            shape = panelShape, color = colors.surface,
             border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
             Column(
@@ -1072,7 +1143,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
                     }, label = { Text("HTTPS 服务地址") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                     enabled = !busy,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = controlShape,
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 )
@@ -1083,7 +1154,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
                     }, label = { Text("模型名称") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                     enabled = !busy,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = controlShape,
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                 )
@@ -1095,7 +1166,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
                     label = { Text("思考强度（可选）") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                     enabled = !busy,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = controlShape,
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     supportingText = { Text("留空使用服务默认值。") },
@@ -1107,7 +1178,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
                     }, label = { Text("API Key") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                     enabled = !busy,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = controlShape,
                     colors = fieldColors,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -1119,7 +1190,7 @@ internal fun ModelSettingsPage(store: ModelSettingsStore, onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(shape = RoundedCornerShape(6.dp), enabled = !busy, onClick = {
+                    Button(shape = controlShape, enabled = !busy, onClick = {
                         focus.clearFocus()
                         writer.save(address, model, key, reasoningEffort)
                     }) { Text("保存模型设置") }

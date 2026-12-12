@@ -1,6 +1,17 @@
 package com.pace.app.ui
 
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -13,34 +24,36 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarDefaults
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,20 +72,21 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -83,16 +97,16 @@ import androidx.navigation.navArgument
 import com.pace.app.R
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.AgentExecutionMode
-import com.pace.app.domain.DetailAction
-import com.pace.app.domain.DetailActionResult
-import com.pace.app.data.ThemeMode
 import com.pace.app.data.Energy
 import com.pace.app.data.ModelSettingsStore
-import com.pace.app.domain.SkipTodayResult
+import com.pace.app.data.ThemeMode
 import com.pace.app.data.WorkbenchPreferences
+import com.pace.app.domain.DetailAction
+import com.pace.app.domain.DetailActionResult
+import com.pace.app.domain.RepeatAction
+import com.pace.app.domain.SkipTodayResult
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskDeletionRequest
-import com.pace.app.domain.RepeatAction
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskReference
@@ -332,7 +346,7 @@ private fun WorkspaceContent(
         SnackbarHost(snackbar) { data -> WorkspaceSnackbar(data) }
     }, bottomBar = {
         if (currentPage != null) {
-            WorkspaceNavigation(currentPage) { page ->
+            WorkspaceNavigation(currentPage, reserveLauncher = launcherVisible && launcherY == 1f) { page ->
                 if (currentPage != page) {
                     leaveTaskManagement()
                     snackbar.currentSnackbarData?.dismiss()
@@ -354,6 +368,20 @@ private fun WorkspaceContent(
                     navController = nav,
                     startDestination = MainPage.Today.route,
                     modifier = Modifier.fillMaxSize(),
+                    enterTransition = {
+                        if (targetState.destination.route in listOf(NewTask, TaskDetails)) {
+                            slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(180))
+                        } else {
+                            slideInVertically(tween(210)) { it / 50 } + fadeIn(tween(160))
+                        }
+                    },
+                    exitTransition = { fadeOut(tween(100)) },
+                    popEnterTransition = { fadeIn(tween(190)) },
+                    popExitTransition = {
+                        if (initialState.destination.route in listOf(NewTask, TaskDetails)) {
+                            slideOutHorizontally(tween(210)) { it / 5 } + fadeOut(tween(150))
+                        } else fadeOut(tween(100))
+                    },
                 ) {
                     composable(MainPage.Today.route) {
                         TodayPage(
@@ -452,16 +480,18 @@ private fun WorkspaceContent(
                         }
                     }
                 }
-                if (launcherVisible) {
-                    AgentLauncher(launcherX, launcherY, { x, y ->
-                        launcherX = x
-                        launcherY = y
-                    }, Modifier.focusRequester(launcherFocus)) { sheetOpen = true }
-                }
             }
         }
     }
 
+    if (launcherVisible) {
+        Box(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
+            AgentLauncher(launcherX, launcherY, { x, y ->
+                launcherX = x
+                launcherY = y
+            }, Modifier.widthIn(max = 560.dp).focusRequester(launcherFocus)) { sheetOpen = true }
+        }
+    }
     if (taskPage && sheetOpen && agent != null) {
         AgentSheet(
             agent = agent,
@@ -482,30 +512,38 @@ private fun WorkspaceContent(
 }
 
 @Composable
-private fun WorkspaceNavigation(selectedPage: MainPage, onSelect: (MainPage) -> Unit) {
+private fun WorkspaceNavigation(selectedPage: MainPage, reserveLauncher: Boolean, onSelect: (MainPage) -> Unit) {
+    val endInset by animateDpAsState(if (reserveLauncher) 68.dp else 8.dp, tween(200))
     val colors = MaterialTheme.colorScheme
-    val tile = RoundedCornerShape(10.dp)
     Column(
-        Modifier.fillMaxWidth().background(colors.surfaceContainer).navigationBarsPadding(),
+        Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider()
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().selectableGroup().padding(horizontal = 8.dp, vertical = 6.dp)) {
-            MainPage.entries.forEach { page ->
-                val selected = page == selectedPage
-                val tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
-                Box(
-                    Modifier.weight(1f).heightIn(min = 52.dp).clip(tile)
-                        .selectable(selected, role = Role.Tab) { onSelect(page) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val tileBackground = if (selected) Modifier.background(colors.primaryContainer, tile) else Modifier
+        BoxWithConstraints(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(start = 8.dp, top = 6.dp, end = endInset, bottom = 6.dp)) {
+            val tabWidth = maxWidth / MainPage.entries.size
+            val indicatorX by animateDpAsState(
+                tabWidth * selectedPage.ordinal, spring(dampingRatio = 0.86f, stiffness = 520f),
+            )
+            Box(
+                Modifier.offset { IntOffset(indicatorX.roundToPx(), 0) }.width(tabWidth),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Box(Modifier.size(60.dp, 30.dp).background(colors.primaryContainer, CircleShape))
+            }
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                MainPage.entries.forEach { page ->
+                    val selected = page == selectedPage
+                    val tint by animateColorAsState(if (selected) colors.primary else colors.onSurfaceVariant, tween(160))
                     Column(
-                        tileBackground.padding(horizontal = 12.dp, vertical = 5.dp),
+                        Modifier.weight(1f).heightIn(min = 52.dp).clip(controlShape)
+                            .selectable(selected, role = Role.Tab) { onSelect(page) },
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Icon(page.icon, null, Modifier.size(20.dp), tint = tint)
+                        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
+                            Icon(page.icon, null, Modifier.size(22.dp), tint = tint)
+                        }
                         Text(page.title, style = MaterialTheme.typography.labelMedium, color = tint,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                     }
@@ -525,34 +563,44 @@ private fun AgentLauncher(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        val width = with(LocalDensity.current) { (maxWidth - 56.dp).toPx().coerceAtLeast(0f) }
-        val height = with(LocalDensity.current) { (maxHeight - 56.dp).toPx().coerceAtLeast(0f) }
-        val xState by rememberUpdatedState(x)
-        val yState by rememberUpdatedState(y)
+    BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 9.dp)) {
+        val density = LocalDensity.current
+        val width = with(density) { (maxWidth - 48.dp).toPx().coerceAtLeast(0f) }
+        val height = with(density) { (maxHeight - 48.dp).toPx().coerceAtLeast(0f) }
+        val bar = with(density) { 68.dp.toPx() }
+        val target = Offset(x * width, if (y == 1f) height else (y * height).coerceAtMost((height - bar).coerceAtLeast(0f)))
+        var dragging by remember(width, height) { mutableStateOf<Offset?>(null) }
+        val resting by animateOffsetAsState(
+            dragging ?: target, if (dragging != null) snap() else spring(dampingRatio = 0.85f, stiffness = 520f),
+        )
         val move by rememberUpdatedState(onMove)
         FloatingActionButton(
             onClick = onClick,
-            modifier = modifier
-                .offset { IntOffset((x * width).roundToInt(), (y * height).roundToInt()) }
+            modifier = Modifier.size(48.dp)
+                .offset {
+                    val point = dragging ?: resting
+                    IntOffset(point.x.roundToInt(), point.y.roundToInt())
+                }
                 .pointerInput(width, height) {
-                    var currentX = 0f
-                    var currentY = 0f
                     detectDragGestures(
-                        onDragStart = {
-                            currentX = xState * width
-                            currentY = yState * height
+                        onDragStart = { dragging = resting },
+                        onDragCancel = { dragging = null },
+                        onDragEnd = {
+                            val point = dragging ?: return@detectDragGestures
+                            // Release near the navigation bar to dock, otherwise leave all tabs free.
+                            if (point.y >= height - bar / 2) move(1f, 1f)
+                            else move(point.x / width.coerceAtLeast(1f), point.y / height.coerceAtLeast(1f))
+                            dragging = null
                         },
                     ) { change, amount ->
                         change.consume()
-                        currentX = (currentX + amount.x).coerceIn(0f, width)
-                        currentY = (currentY + amount.y).coerceIn(0f, height)
-                        move(currentX / width.coerceAtLeast(1f), currentY / height.coerceAtLeast(1f))
+                        val point = (dragging ?: resting) + amount
+                        dragging = Offset(point.x.coerceIn(0f, width), point.y.coerceIn(0f, height))
                     }
                 },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = if (y == 1f && dragging == null) 0.dp else 3.dp),
             shape = CircleShape,
         ) {
             Icon(painterResource(R.drawable.ic_agent), contentDescription = "打开 Agent 对话")

@@ -1,5 +1,9 @@
 package com.pace.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,9 +28,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -37,10 +42,10 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -49,8 +54,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,6 +72,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -78,21 +85,22 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pace.app.BuildConfig
 import com.pace.app.R
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.MessageRole
+import com.pace.app.agent.ProposalVersion
 import com.pace.app.agent.ReplyActivity
 import com.pace.app.agent.ReplyPreview
-import com.pace.app.agent.RunningTurn
 import com.pace.app.agent.RequestState
-import com.pace.app.agent.ProposalVersion
+import com.pace.app.agent.RunningTurn
 import com.pace.app.data.CardRow
 import com.pace.app.data.SessionRow
 import com.pace.app.domain.TaskError
@@ -138,6 +146,7 @@ internal fun AgentSheet(
                 (maxHeight * 0.67f).coerceIn(minOf(minimumHeight, availableHeight), availableHeight)
             }
             val inlineComposer = keyboardOpen || height < 250.dp
+            val bubbleWidth = maxWidth * 0.84f
             Column(
                 modifier = Modifier.fillMaxWidth().height(height).padding(bottom = 8.dp),
             ) {
@@ -184,12 +193,28 @@ internal fun AgentSheet(
                     ) {
                         if (messageCount == 0) {
                             item {
-                                Text("从一件想做的事开始", style = MaterialTheme.typography.titleMedium)
-                                if (!model.hasKey) {
-                                    if (agent.allowFake) {
-                                        Text("本地模拟对话", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    } else {
-                                        TextButton(onClick = onModelSettings) { Text("配置模型服务") }
+                                Column(
+                                    Modifier.fillMaxWidth().padding(vertical = if (inlineComposer) 8.dp else 32.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    if (!inlineComposer) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_agent), null,
+                                            Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                                                .padding(14.dp).size(28.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    }
+                                    Text("从一件想做的事开始", style = MaterialTheme.typography.titleMedium,
+                                        textAlign = TextAlign.Center)
+                                    if (!model.hasKey) {
+                                        if (agent.allowFake) {
+                                            Text("本地模拟对话", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall)
+                                        } else {
+                                            TextButton(onClick = onModelSettings) { Text("配置模型服务") }
+                                        }
                                     }
                                 }
                             }
@@ -197,10 +222,11 @@ internal fun AgentSheet(
                         items(messages, key = { it.id }) { message ->
                             val fromUser = message.role == MessageRole.User.name
                             val failed = message.state in setOf(RequestState.Failed.name, RequestState.Cancelled.name)
-                            Box(Modifier.fillMaxWidth(), contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
-                                val bubble = if (fromUser) Modifier.fillMaxWidth(0.94f)
-                                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp))
-                                    .padding(10.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            Box(Modifier.animateItem().fillMaxWidth(), contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
+                                val bubble = if (fromUser) Modifier.widthIn(max = bubbleWidth)
+                                    .background(MaterialTheme.colorScheme.primaryContainer,
+                                        RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp) else Modifier.fillMaxWidth().padding(vertical = 4.dp)
                                 Column(bubble, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (fromUser) {
                                         SelectionContainer {
@@ -317,6 +343,7 @@ internal fun AgentSheet(
 private fun LiveAgentReply(reply: ReplyPreview) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val hasReasoning = reply.reasoning.isNotBlank()
+    val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(180))
     val status = when (val activity = reply.activity) {
         ReplyActivity.Waiting -> "正在等待回复"
         ReplyActivity.Thinking -> "正在思考"
@@ -358,14 +385,13 @@ private fun LiveAgentReply(reply: ReplyPreview) {
                 )
                 if (hasReasoning) {
                     Icon(
-                        if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = null,
+                        Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(angle),
                         tint = tone,
                     )
                 }
             }
         }
-        if (hasReasoning && expanded) {
+        AnimatedVisibility(hasReasoning && expanded) {
             val bringIntoView = remember { BringIntoViewRequester() }
             LaunchedEffect(bringIntoView) { bringIntoView.bringIntoView() }
             Surface(
@@ -391,12 +417,16 @@ private fun LiveAgentReply(reply: ReplyPreview) {
 private fun AgentHeader(onModelSettings: () -> Unit, onHistory: () -> Unit, onNewSession: () -> Unit, onClose: () -> Unit) {
     val tint = MaterialTheme.colorScheme.onPrimaryContainer
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_agent), null, Modifier.padding(end = 6.dp).size(19.dp), tint = tint)
-        Text("Agent 对话", Modifier.weight(1f).semantics { heading() }, color = tint,
-            style = MaterialTheme.typography.titleSmall)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val compact = maxWidth < 90.dp * LocalDensity.current.fontScale
+            Text(
+                if (compact) "对话" else "Agent 对话",
+                Modifier.semantics { heading() }, color = tint, style = MaterialTheme.typography.titleMedium,
+            )
+        }
         IconButton(onClick = onModelSettings) { Icon(Icons.Outlined.Settings, "模型设置", Modifier.size(20.dp)) }
         IconButton(onClick = onHistory) {
             Icon(painterResource(R.drawable.ic_history), "对话历史", Modifier.size(20.dp))
@@ -419,26 +449,28 @@ private fun ChatComposer(
     inline: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(10.dp)
     val colors = MaterialTheme.colorScheme
-    val container = modifier.fillMaxWidth().background(colors.surface, shape).border(1.dp, colors.outline, shape)
-        .padding(horizontal = 8.dp, vertical = 3.dp)
+    var focused by remember { mutableStateOf(false) }
+    val outline by animateColorAsState(if (focused) colors.primary else colors.outlineVariant, tween(170))
+    val container = modifier.fillMaxWidth().background(colors.surface, panelShape).border(1.dp, outline, panelShape)
+        .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
     val action: @Composable () -> Unit = {
         when {
-            canCancel -> FilledIconButton(onClick = onCancel, shape = RoundedCornerShape(8.dp)) {
+            canCancel -> FilledIconButton(onClick = onCancel, shape = CircleShape) {
                 Icon(Icons.Outlined.Close, "取消生成")
             }
             onReturnToTurn != null -> IconButton(onClick = onReturnToTurn) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回生成中的对话")
             }
             else -> FilledIconButton(onClick = { onSend(draft) }, enabled = !busy && draft.isNotBlank(),
-                shape = RoundedCornerShape(8.dp)) { Icon(Icons.AutoMirrored.Outlined.Send, "发送") }
+                shape = CircleShape) { Icon(Icons.AutoMirrored.Outlined.Send, "发送") }
         }
     }
     Box(container) {
         DetailTextInput(
             "说说你想做的事", draft, onDraft,
-            modifier = if (inline) Modifier.padding(end = 50.dp) else Modifier.padding(bottom = 48.dp),
+            modifier = Modifier.onFocusChanged { focused = it.hasFocus }
+                .then(if (inline) Modifier.padding(end = 50.dp) else Modifier.padding(bottom = 48.dp)),
             singleLine = false, maxLines = 4,
         )
         Row(
@@ -447,7 +479,9 @@ private fun ChatComposer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!inline) {
-                TextButton(onClick = onContext) { Text("查看当前上下文", style = MaterialTheme.typography.labelSmall) }
+                TextButton(onClick = onContext, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("查看当前上下文", style = MaterialTheme.typography.labelMedium)
+                }
             }
             action()
         }
@@ -458,14 +492,20 @@ private fun ChatComposer(
 private fun AgentShortcuts(busy: Boolean, onDraft: (String) -> Unit, onOptimize: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        val colors = MaterialTheme.colorScheme
+        val padding = PaddingValues(horizontal = 12.dp)
         starters.forEach { starter ->
-            OutlinedButton(onClick = { onDraft(starter) }, shape = RoundedCornerShape(5.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp)) { Text(starter, style = MaterialTheme.typography.labelSmall) }
+            OutlinedButton(
+                onClick = { onDraft(starter) }, contentPadding = padding,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = colors.surface),
+            ) { Text(starter, style = MaterialTheme.typography.labelMedium) }
         }
-        OutlinedButton(onClick = onOptimize, enabled = !busy, shape = RoundedCornerShape(5.dp),
-            contentPadding = PaddingValues(horizontal = 6.dp)) { Text("一键优化", style = MaterialTheme.typography.labelSmall) }
+        Button(onClick = onOptimize, enabled = !busy, contentPadding = padding,
+            colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer)) { Text("一键优化", style = MaterialTheme.typography.labelMedium) }
     }
 }
 
@@ -495,7 +535,7 @@ private fun AdjustmentCards(cards: List<CardRow>, onDecision: (Boolean) -> Unit)
                 Row {
                     OutlinedButton(
                         onClick = { onDecision(true) },
-                        shape = RoundedCornerShape(6.dp),
+                        shape = controlShape,
                         modifier = Modifier.semantics { contentDescription = "确认" + target + "的调整" },
                     ) { Text(if (cards.size == 1) "确认" else "确认这组变更", Modifier.clearAndSetSemantics { }) }
                     TextButton(
@@ -536,7 +576,7 @@ private fun ChatHistory(
         val colors = MaterialTheme.colorScheme
         Surface(
             Modifier.padding(14.dp).widthIn(max = 420.dp).fillMaxWidth().heightIn(max = 480.dp),
-            shape = RoundedCornerShape(14.dp), color = colors.surface,
+            shape = panelShape, color = colors.surface,
             border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
@@ -557,7 +597,7 @@ private fun ChatHistory(
                                 else -> ""
                             }
                             OutlinedCard(onClick = { onSelect(session.id) }, modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(6.dp),
+                                shape = controlShape,
                                 border = BorderStroke(1.dp, if (session.id == currentId) colors.outline else colors.outlineVariant),
                             ) {
                                 Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),

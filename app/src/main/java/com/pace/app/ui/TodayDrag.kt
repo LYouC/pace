@@ -1,5 +1,7 @@
 package com.pace.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -7,13 +9,16 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,29 +29,45 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pace.app.domain.Task
 import com.pace.app.domain.TodayAction
+import kotlin.math.roundToInt
 
 internal class TodayDrag {
     private var position by mutableStateOf<Offset?>(null)
     var action by mutableStateOf<TodayAction?>(null)
         private set
 
+    var source by mutableStateOf<String?>(null)
+        private set
+    var pointer by mutableStateOf(Offset.Zero)
+        private set
+
     val handles = mutableMapOf<String, TodayDragHandle>()
     val regions = mutableStateMapOf<String, Pair<TodayAction, Rect>>()
+    val canDrop by derivedStateOf { regions.keys.any(::over) }
 
-    fun start(action: TodayAction) {
-        this.action = action
+    fun start(handle: TodayDragHandle, local: Offset) {
+        pointer = local
+        action = handle.action
+        source = handle.task.id
     }
 
-    fun move(point: Offset?) {
+    fun move(local: Offset, point: Offset?) {
+        pointer = local
         position = point
     }
 
@@ -74,6 +95,7 @@ internal class TodayDrag {
 
     fun cancel() {
         action = null
+        source = null
         position = null
     }
 }
@@ -87,6 +109,7 @@ internal fun Modifier.todayDragLayer(
     onDrop: (Task, TodayAction) -> Unit,
 ): Modifier {
     var coordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
+    val haptics = LocalHapticFeedback.current
     val onDropUpdated by rememberUpdatedState(onDrop)
     val edge = with(LocalDensity.current) { 64.dp.toPx() }
     val speed = with(LocalDensity.current) { 1200.dp.toPx() }
@@ -111,10 +134,11 @@ internal fun Modifier.todayDragLayer(
                 val start = viewport.localToRoot(down.position)
                 val handle = drag.handles.values.firstOrNull { it.bounds.contains(start) } ?: return@awaitEachGesture
                 val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                drag.start(handle.action)
+                drag.start(handle, press.position)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 val released = drag(press.id) { change ->
                     change.consume()
-                    drag.move(coordinates?.takeIf(LayoutCoordinates::isAttached)?.localToRoot(change.position))
+                    drag.move(change.position, coordinates?.takeIf(LayoutCoordinates::isAttached)?.localToRoot(change.position))
                 }
                 if (released) {
                     val release = currentEvent.changes.firstOrNull { it.changedToUp() }
@@ -134,19 +158,54 @@ internal fun TodayDropRegion(
     drag: TodayDrag,
     id: String,
     action: TodayAction,
-    content: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (highlighted: Boolean) -> Unit,
 ) {
     DisposableEffect(drag, id) {
         onDispose { drag.regions.remove(id) }
     }
-    val highlight = if (drag.over(id)) {
-        Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp))
+    val pickedUp = drag.source?.let { id == "pending/$it" || id == "recent/$it" } == true
+    val scale by animateFloatAsState(if (pickedUp) 0.97f else 1f)
+    val highlighted by remember(drag, id) { derivedStateOf { drag.over(id) } }
+    val highlight = if (highlighted) {
+        Modifier.background(MaterialTheme.colorScheme.primaryContainer, panelShape)
     } else Modifier
     Box(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }
             .onGloballyPositioned { drag.regions[id] = action to it.boundsInRoot() }
             .then(highlight),
-    ) { content() }
+    ) { content(highlighted) }
+}
+
+// The hint stays in the viewport when auto-scroll moves the source card off screen.
+@Composable
+internal fun TodayDragHint(drag: TodayDrag) {
+    val target = when (drag.action) {
+        TodayAction.Enqueue -> "待推进"
+        TodayAction.Defer -> "近期任务"
+        else -> return
+    }
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (drag.canDrop) colors.primary else colors.inverseSurface)
+    val ink by animateColorAsState(if (drag.canDrop) colors.onPrimary else colors.inverseOnSurface)
+    Box(Modifier.fillMaxSize()) {
+        Text(
+            if (drag.canDrop) "松开移入「$target」" else "拖到「$target」",
+            Modifier.clearAndSetSemantics { }.layout { measurable, constraints ->
+                val hint = measurable.measure(constraints)
+                layout(hint.width, hint.height) {
+                    val point = drag.pointer
+                    val x = point.x.roundToInt() - hint.width / 2
+                    val y = point.y.roundToInt() - hint.height - 36.dp.roundToPx()
+                    hint.place(
+                        x.coerceIn(0, constraints.maxWidth - hint.width),
+                        y.coerceIn(0, constraints.maxHeight - hint.height),
+                    )
+                }
+            }.background(fill, controlShape).padding(horizontal = 14.dp, vertical = 10.dp),
+            color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
