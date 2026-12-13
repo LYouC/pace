@@ -5,14 +5,23 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 
+internal data class Completion(val date: LocalDate, val order: Long)
+
 internal data class WorkspaceSnapshot(
     val tasks: List<Task> = emptyList(),
     val loaded: Boolean = true,
     val loadFailed: Boolean = false,
     val arrangements: List<Arrangement> = emptyList(),
     val repeatEvents: List<RepeatEvent> = emptyList(),
-    val ordinaryCompletedOn: Map<String, LocalDate> = emptyMap(),
-)
+    val ordinaryCompletions: Map<String, Completion> = emptyMap(),
+) {
+    // Use write order across both kinds of task, independent of wall-clock changes.
+    fun nextCompletion(date: LocalDate): Completion {
+        val ordinary = ordinaryCompletions.values.maxOfOrNull(Completion::order) ?: 0L
+        val repeated = repeatEvents.maxOfOrNull { it.completion?.order ?: 0L } ?: 0L
+        return Completion(date, maxOf(ordinary, repeated) + 1)
+    }
+}
 
 internal enum class DetailAction { Complete, Restore, StopRepeat, ResumeRepeat, Delete }
 

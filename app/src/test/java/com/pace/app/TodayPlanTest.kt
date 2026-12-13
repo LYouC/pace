@@ -15,6 +15,7 @@ import com.pace.app.domain.TaskTree
 import com.pace.app.domain.TodayAction
 import com.pace.app.domain.TodayGroup
 import com.pace.app.domain.TodayPlan
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -88,10 +89,60 @@ class TodayPlanTest {
             assertTrue(plan.pendingGroups.isEmpty())
         }
         assertTrue(TodayPlan(listOf(task), emptyList(), date.plusDays(2)).recentGroups.isEmpty())
-        assertEquals(
-            task.id,
-            TodayPlan(listOf(task.copy(progress = 4)), emptyList(), date).completedGroups.single().root.id,
-        )
+        assertTrue(TodayPlan(listOf(task.copy(progress = 4)), emptyList(), date).completedGroups.isEmpty())
+    }
+
+    @Test
+    fun completedTodayUsesActualDayAndOnlyWholeTasksRegardlessOfArrangement() = runBlocking {
+        val queued = Task("queued", "提交报告")
+        val step = Task("step", "整理数据", parentId = queued.id)
+        val unplanned = Task("unplanned", "预约")
+        val dated = Task("dated", "核对", expectedStart = date, expectedEnd = date.plusDays(1))
+        val entry = Arrangement(date.minusDays(1), queued.id, 0, "写报告")
+        val workspace = InMemoryWorkspace(WorkspaceSnapshot(
+            listOf(queued, step, unplanned, dated), arrangements = listOf(entry),
+        )) { date }.operations
+
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(step.reference, true))
+        assertTrue(workspace.read(date).plan.completedGroups.isEmpty())
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(unplanned.reference, true))
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(queued.reference, true))
+        assertEquals(TaskResult.Saved, workspace.setProgress(dated.reference, 4))
+        val plan = workspace.read(date).plan
+        assertTrue(plan.pendingGroups.isEmpty())
+        assertTrue(plan.recentGroups.isEmpty())
+        assertEquals(listOf("dated", "queued", "unplanned"), plan.completedGroups.flatMap { it.rows }.map { it.id })
+        assertTrue(workspace.read(date.plusDays(1)).plan.completedGroups.isEmpty())
+
+        val completed = plan.completedGroups[1].root
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(completed.reference, false))
+        val restored = workspace.read(date).plan
+        assertEquals(listOf(0, 0), restored.pendingGroups.single().rows.map { it.progress })
+        assertEquals(entry, restored.arrangement(queued))
+        assertEquals(listOf("dated", "unplanned"), restored.completedGroups.map { it.root.id })
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(restored.pendingGroups.single().root.reference, true))
+        assertEquals("queued", workspace.read(date).plan.completedGroups.first().root.id)
+    }
+
+    @Test
+    fun lateRepeatAndOrdinaryCompletionsShareOrderAndRestoreByDueDate() = runBlocking {
+        val due = date.minusDays(1)
+        val rule = RepeatRule(RepeatFrequency.Weekly, setOf(DayOfWeek.WEDNESDAY))
+        val weekly = Task("weekly", "复盘", repeatSchedule = RepeatSchedule(rule, due))
+        val daily = Task("daily", "运动", repeatSchedule = RepeatSchedule(RepeatRule(RepeatFrequency.Daily), due))
+        val once = Task("once", "预约")
+        val workspace = InMemoryWorkspace(WorkspaceSnapshot(listOf(weekly, once, daily))) { date }.operations
+
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(daily.reference, true, date))
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(once.reference, true))
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(weekly.reference, true, due))
+        assertEquals(listOf("weekly", "once", "daily"), workspace.read(date).plan.completedGroups.map { it.root.id })
+        assertTrue(workspace.read(date.plusDays(1)).plan.completedGroups.isEmpty())
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(weekly.reference, false, due))
+        assertEquals(listOf("once", "daily"), workspace.read(date).plan.completedGroups.map { it.root.id })
+        assertTrue(workspace.read(date).plan.pendingGroups.isEmpty())
+        assertEquals(TaskResult.Saved, workspace.setTaskCompleted(daily.reference, false, date))
+        assertEquals("daily", workspace.read(date).plan.pendingGroups.single().root.id)
     }
 
     @Test

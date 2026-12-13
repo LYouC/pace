@@ -1,12 +1,11 @@
 package com.pace.app
 
-import android.database.sqlite.SQLiteDatabase
-import com.pace.app.data.ParentArrangementsMigration
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.agent.PreparedTurn
 import com.pace.app.agent.RequestState
+import com.pace.app.domain.Completion
 import com.pace.app.domain.DeleteTasksResult
 import com.pace.app.domain.DetailAction
 import com.pace.app.domain.DetailActionResult
@@ -191,7 +190,7 @@ class RoomAcceptanceTest {
         assertEquals(setOf(blocked.id, changed.id), after.tasks.map(Task::id).toSet())
         assertTrue(after.tasks.single { it.id == changed.id }.done)
         assertEquals(listOf(blocked.id), after.arrangements.map { it.taskId })
-        assertEquals(mapOf(changed.id to wednesday), after.ordinaryCompletedOn)
+        assertEquals(mapOf(changed.id to Completion(wednesday, 1)), after.ordinaryCompletions)
     }
 
     @Test
@@ -205,35 +204,35 @@ class RoomAcceptanceTest {
         val check = before.tasks.single { it.title == "核对材料" }
         val outline = before.tasks.single { it.title == "整理提纲" }
         assertEquals(TaskResult.Saved, workspace.setProgress(check.reference, 4))
-        assertEquals(mapOf(check.id to wednesday), storage.readSnapshot().ordinaryCompletedOn)
+        assertEquals(mapOf(check.id to Completion(wednesday, 1)), storage.readSnapshot().ordinaryCompletions)
 
         zone = ZoneId.of("Asia/Shanghai")
         val child = storage.readSnapshot().task(check.id)
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(child.reference, true))
-        assertEquals(wednesday, storage.readSnapshot().ordinaryCompletedOn[check.id])
+        assertEquals(Completion(wednesday, 1), storage.readSnapshot().ordinaryCompletions[check.id])
         val report = storage.readSnapshot().task(initial.id)
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(report.reference, true))
         val complete = storage.readSnapshot()
         assertTrue(complete.task(outline.id).done)
-        assertEquals(mapOf(check.id to wednesday, report.id to thursday), complete.ordinaryCompletedOn)
+        assertEquals(mapOf(check.id to Completion(wednesday, 1), report.id to Completion(thursday, 2)), complete.ordinaryCompletions)
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(complete.task(report.id).reference, false))
-        assertTrue(storage.readSnapshot().ordinaryCompletedOn.isEmpty())
+        assertTrue(storage.readSnapshot().ordinaryCompletions.isEmpty())
 
         val reset = storage.readSnapshot().task(check.id)
         assertEquals(TaskResult.Saved, workspace.editTask(TaskEdit(
             reset.reference, reset.title, "复核完成", null, null, null, emptyList(), progress = 4,
         )))
-        assertEquals(mapOf(check.id to thursday), storage.readSnapshot().ordinaryCompletedOn)
+        assertEquals(thursday, storage.readSnapshot().ordinaryCompletions.getValue(check.id).date)
         val open = storage.readSnapshot().task(report.id)
         assertEquals(TaskResult.Saved, workspace.editTask(TaskEdit(
             open.reference, open.title, open.description, null, null, null, emptyList(),
             repeatRule = RepeatRule(RepeatFrequency.Daily),
         )))
         val repeated = storage.readSnapshot()
-        assertTrue(repeated.ordinaryCompletedOn.isEmpty())
+        assertTrue(repeated.ordinaryCompletions.isEmpty())
         assertEquals(TaskResult.Saved, workspace.setTaskCompleted(repeated.task(report.id).reference, true, thursday))
         val round = storage.readSnapshot()
-        assertTrue(round.ordinaryCompletedOn.isEmpty())
+        assertTrue(round.ordinaryCompletions.isEmpty())
         assertEquals(thursday, round.repeatEvents.single { it.taskId == report.id }.completedOn)
     }
 
@@ -251,6 +250,16 @@ class RoomAcceptanceTest {
                 assertEquals(TaskResult.Saved, room.editTask(
                     TaskEdit(null, "报告", "背景", null, null, null, listOf("核对材料"), newTaskId = "report"),
                 ))
+                for (id in listOf("daily", "other")) {
+                    val rule = if (id == "daily") RepeatRule(RepeatFrequency.Daily) else null
+                    assertEquals(TaskResult.Saved, room.editTask(
+                        TaskEdit(null, id, "", null, null, null, emptyList(), newTaskId = id, repeatRule = rule),
+                    ))
+                }
+                for (id in listOf("other", "daily", "report")) {
+                    val task = room.read(wednesday).tasks.single { it.id == id }
+                    assertEquals(TaskResult.Saved, room.setTaskCompleted(task.reference, true, task.repeatSchedule?.let { wednesday }))
+                }
                 val chat = RoomChatStore(fresh)
                 val session = chat.newSession()
                 chat.saveDraft(session.id, "继续核对")
@@ -259,61 +268,18 @@ class RoomAcceptanceTest {
                 fresh.close()
             }
             val reopened = Room.databaseBuilder(context, PaceDatabase::class.java, name).build()
+            val reopenedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
-                val tasks = reopened.taskDao().readWorkspace().map { it.task.toTask() }
-                assertEquals(listOf("报告", "核对材料"), tasks.map { it.title })
-                assertEquals("report", tasks.last().parentId)
+                val room = Workspace(RoomWorkspace(reopened, reopenedScope), calendar::today)
+                val view = room.read(wednesday)
+                assertEquals("report", view.tasks.single { it.title == "核对材料" }.parentId)
+                assertEquals(listOf("report", "daily", "other"), view.plan.completedGroups.map { it.root.id })
+                assertEquals(TaskResult.Saved, room.setTaskCompleted(view.tasks.single { it.id == "daily" }.reference, false, wednesday))
+                assertEquals(listOf("report", "other"), room.read(wednesday).plan.completedGroups.map { it.root.id })
                 assertEquals("继续核对", reopened.chatDao().latestSession()?.draft)
             } finally {
+                reopenedScope.coroutineContext.job.cancelAndJoin()
                 reopened.close()
-            }
-        } finally {
-            context.deleteDatabase(name)
-        }
-    }
-
-    @Test
-    fun upgradeMovesUnfinishedStepScopeToParentAndPreservesRoundProgress() = runBlocking {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val name = "parent-arrangements-${UUID.randomUUID()}.db"
-        val date = wednesday
-        try {
-            val fresh = Room.databaseBuilder(context, PaceDatabase::class.java, name).build()
-            try {
-                fresh.openHelper.writableDatabase.execSQL(
-                    """INSERT INTO tasks (id, parentId, title, description, progress, version, showProgress)
-                        VALUES ('report', NULL, '报告', '', 0, 0, 0),
-                               ('outline', 'report', '提纲', '', 2, 0, 0),
-                               ('sources', 'report', '材料', '', 0, 0, 0)""",
-                )
-            } finally {
-                fresh.close()
-            }
-            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { legacy ->
-                legacy.restoreLegacyArrangementColumn()
-                legacy.execSQL(
-                    "INSERT INTO arrangements VALUES (?, 'outline', 1, '列结构', 1, NULL), (?, 'sources', 2, '找资料', 0, NULL)",
-                    arrayOf(date.toString(), date.toString()),
-                )
-                legacy.execSQL("INSERT INTO repeat_events VALUES ('outline', ?, 2, NULL, 1)", arrayOf(date.toString()))
-                legacy.version = 2
-            }
-            val upgraded = Room.databaseBuilder(context, PaceDatabase::class.java, name)
-                .addMigrations(ParentArrangementsMigration).build()
-            try {
-                val data = upgraded.taskDao().readWorkspace()
-                val report = data.first { it.task.id == "report" }
-                val outline = data.first { it.task.id == "outline" }
-                val entry = report.arrangements.single()
-                assertEquals(date.toString(), entry.date)
-                assertEquals("列结构 · 找资料", entry.scope)
-                assertTrue(entry.focused)
-                assertTrue(data.filter { it.task.id != "report" }.all { it.arrangements.isEmpty() })
-                assertEquals(2, outline.task.progress)
-                assertEquals(2, outline.events.single().progress)
-                assertFalse(outline.events.single().skipped)
-            } finally {
-                upgraded.close()
             }
         } finally {
             context.deleteDatabase(name)
@@ -367,10 +333,4 @@ class RoomAcceptanceTest {
 
     private suspend fun readWorkspace(): WorkspaceSnapshot = storage.readSnapshot()
 
-}
-
-internal fun SQLiteDatabase.restoreLegacyArrangementColumn() {
-    execSQL("ALTER TABLE arrangements ADD COLUMN deferredByTaskId TEXT")
-    execSQL("UPDATE arrangements SET deferredByTaskId = taskId WHERE deferred = 1")
-    execSQL("ALTER TABLE arrangements DROP COLUMN deferred")
 }

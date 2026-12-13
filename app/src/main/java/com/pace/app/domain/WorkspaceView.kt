@@ -16,10 +16,10 @@ internal class WorkspaceView(
     val repeating = snapshot.tasks.mapNotNull { task -> repeats.status(task)?.let { task.id to it } }.toMap()
     val tasks = snapshot.tasks.map { task -> repeating[task.id]?.let { task.copy(progress = it.progress) } ?: task }
     val displayedArrangements = repeats.displayedArrangements()
-    val plan = TodayPlan(tasks, displayedArrangements, date, repeating)
     val tree get() = plan.tree
     val repeatHistory = snapshot.repeatEvents.filter { it.completedOn != null }.groupBy(RepeatEvent::taskId)
-    val ordinaryCompletedOn get() = snapshot.ordinaryCompletedOn
+    val ordinaryCompletedOn = snapshot.ordinaryCompletions.mapValues { it.value.date }
+    val plan = TodayPlan(tasks, displayedArrangements, date, repeating, ordinaryCompletions = snapshot.ordinaryCompletions)
 
     fun status(task: Task) = repeating[task.id]
     fun completedRounds(taskId: String) = repeats.completed(taskId)

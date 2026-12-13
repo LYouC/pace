@@ -67,9 +67,11 @@ internal data class RepeatEvent(
     val taskId: String,
     val due: LocalDate,
     val progress: Int = 0,
-    val completedOn: LocalDate? = null,
+    val completion: Completion? = null,
     val skipped: Boolean = false,
-)
+) {
+    val completedOn get() = completion?.date
+}
 
 internal data class RepeatStatus(
     val rootId: String,
@@ -82,6 +84,7 @@ internal data class RepeatStatus(
     val canAct: Boolean,
     val canArrange: Boolean,
     val progress: Int,
+    val completion: Completion?,
 )
 
 internal enum class RepeatAction { Skip, UndoSkip, Stop, Resume }
@@ -133,6 +136,7 @@ internal class RepeatPlan(
             canAct = open && due != null && !deferred && !ancestorCompleted,
             canArrange = root.id == task.id && open && due == today && progress != 4,
             progress = progress,
+            completion = ownEvent?.completion,
         )
     }
 
@@ -157,7 +161,10 @@ internal class RepeatPlan(
         return active + implicit
     }
 
-    fun setProgress(reference: TaskReference, expectedDue: LocalDate, progress: Int, completion: Boolean): List<RepeatEvent> {
+    fun setProgress(
+        reference: TaskReference, expectedDue: LocalDate, progress: Int, completion: Boolean,
+        nextCompletion: (LocalDate) -> Completion,
+    ): List<RepeatEvent> {
         val task = checked(reference)
         val status = status(task) ?: throw InvalidTask(TaskError.RepeatUnavailable)
         if (status.due != expectedDue) throw InvalidTask(TaskError.RepeatUnavailable)
@@ -170,12 +177,12 @@ internal class RepeatPlan(
         if ((existing?.progress ?: 0) == progress) return events
         val changed = (existing ?: RepeatEvent(task.id, expectedDue)).copy(
             progress = progress,
-            completedOn = today.takeIf { progress == 4 && status.rootId == task.id },
+            completion = if (progress == 4 && status.rootId == task.id) nextCompletion(today) else null,
         )
         if (existing?.progress != 4 || progress == 4) return replace(changed)
         val descendants = tree.descendants(task).mapTo(hashSetOf(), Task::id)
         return replace(changed).map {
-            if (it.due == expectedDue && it.taskId in descendants) it.copy(progress = 0, completedOn = null)
+            if (it.due == expectedDue && it.taskId in descendants) it.copy(progress = 0, completion = null)
             else it
         }
     }

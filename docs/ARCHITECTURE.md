@@ -8,7 +8,7 @@ pace 是本地优先的原生 Android 应用，运行基线为 Android 17（API 
 | --- | --- |
 | 构建与语言 | Kotlin、Gradle Wrapper、Android Gradle Plugin。应用在单个 Gradle 模块 `:app` 中按包分层。 |
 | 界面与状态 | 单 Activity，Jetpack Compose 与 Material 3 构建界面，Navigation Compose 管理页面导航。AndroidX ViewModel、Kotlin 协程和 `StateFlow` 驱动页面状态。 |
-| 任务与会话存储 | Room 管理本机 SQLite 数据库 `pace.db`，通过 KSP 生成代码。工作区、会话、消息、草稿、调整卡和确认组共用数据库，关联写入通过事务完成。 |
+| 任务与会话存储 | Room 管理本机 SQLite 数据库 `workspace.db`，通过 KSP 生成代码。工作区、会话、消息、草稿、调整卡和确认组共用数据库，关联写入通过事务完成。 |
 | 偏好与凭据 | `SharedPreferences` 分开保存工作台偏好和模型配置。API Key 用 Android Keystore 中的密钥加密后存入应用私有偏好，凭据文件排除在云备份和设备传输之外。 |
 | Agent 与模型 | Koog 使用用户配置的 OpenAI 兼容模型，负责流式处理、工具 Schema 和参数解码、工具调用循环及模型请求重试。pace 管理本机会话、工具业务、预演、确认和直接执行。调试构建支持假传输和脱敏请求预览。 |
 
@@ -44,6 +44,8 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 ## 当前关键数据流
 
 **手动任务操作。** Compose 将操作交给 ViewModel，ViewModel 调用 `Workspace`。`RoomWorkspace` 在事务内读取工作区，交给领域命令计算结果后写入，再经共享查询刷新页面。
+
+**今日已完成。** 工作区在同一写事务中记录设备本地完成日和完成顺序。一次性任务的记录随任务保存，重复任务的记录随对应轮次保存。两类记录共用顺序，取当前最大值加一，不依赖设备时钟的先后。工作区视图将当前轮次和一次性完成记录交给 `TodayPlan`，按实际完成日筛选已完成的顶层任务并倒序展示。撤销沿用任务和轮次的进度重置规则，不改写原安排。
 
 **任务与步骤。** 安排和重复规则由顶层任务持有，步骤随父任务进入队列及轮次。步骤完成记录使用步骤 ID 和父任务应做日，父任务的当轮完成单独计次。两页的复选框与 Agent 工具使用同一轮次资格。
 

@@ -93,7 +93,7 @@ internal fun WorkspaceSnapshot.edit(edit: TaskEdit, date: LocalDate): WorkspaceS
                 throw InvalidTask(TaskError.Changed)
             }
         }
-        plan.setProgress(edited.reference, repeatDue, repeatProgress, completion = false)
+        plan.setProgress(edited.reference, repeatDue, repeatProgress, completion = false, nextCompletion = ::nextCompletion)
     } else repeatEvents
     val completedId = if (repeatDue == null && edit.progress == 4) edit.task?.id ?: edit.newTaskId else null
     val next = withTaskChanges(updatedTasks, completedId, date).copy(repeatEvents = events)
@@ -114,7 +114,7 @@ internal fun WorkspaceSnapshot.updateProgress(
     val plan = RepeatPlan(tasks, repeatEvents, arrangements, date)
     if (plan.status(target) != null) {
         val expected = due ?: throw InvalidTask(TaskError.RepeatUnavailable)
-        return copy(repeatEvents = plan.setProgress(task, expected, value, completion))
+        return copy(repeatEvents = plan.setProgress(task, expected, value, completion, ::nextCompletion))
     }
     if (due != null) throw InvalidTask(TaskError.RepeatUnavailable)
     val tree = TaskTree(tasks)
@@ -123,18 +123,18 @@ internal fun WorkspaceSnapshot.updateProgress(
 }
 
 private fun WorkspaceSnapshot.withTaskChanges(updated: List<Task>, completedId: String?, date: LocalDate): WorkspaceSnapshot {
-    val retainedDates = if (ordinaryCompletedOn.isEmpty()) ordinaryCompletedOn else {
+    val retainedCompletions = if (ordinaryCompletions.isEmpty()) ordinaryCompletions else {
         val retained = updated.filter(Task::done).mapTo(hashSetOf(), Task::id)
-        ordinaryCompletedOn.filterKeys { it in retained }
+        ordinaryCompletions.filterKeys { it in retained }
     }
-    val dates = if (completedId != null && tasks.none { it.id == completedId && it.done }) {
+    val completions = if (completedId != null && tasks.none { it.id == completedId && it.done }) {
         val tree = TaskTree(updated)
         val completed = tree[completedId]
         if (completed != null && completed.done && tree.root(completed).repeatSchedule == null) {
-            retainedDates + (completedId to date)
-        } else retainedDates
-    } else retainedDates
-    return copy(tasks = updated, ordinaryCompletedOn = dates)
+            retainedCompletions + (completedId to nextCompletion(date))
+        } else retainedCompletions
+    } else retainedCompletions
+    return copy(tasks = updated, ordinaryCompletions = completions)
 }
 
 internal suspend fun deleteTaskBranches(
@@ -192,7 +192,7 @@ internal fun WorkspaceSnapshot.delete(
         tasks = remaining,
         arrangements = arrangements.filter { it.taskId in ids },
         repeatEvents = repeatEvents.filter { it.taskId in ids },
-        ordinaryCompletedOn = ordinaryCompletedOn.filterKeys { it in ids },
+        ordinaryCompletions = ordinaryCompletions.filterKeys { it in ids },
     )
     val parentId = tasks.first { it.id == task.id }.parentId ?: return next
     return if (remaining.none { it.parentId == parentId }) next.resetManualRoundProgress(parentId, date) else next

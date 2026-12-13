@@ -21,6 +21,7 @@ internal class TodayPlan(
     val date: LocalDate,
     private val repeatStatuses: Map<String, RepeatStatus> = emptyMap(),
     private val lastStoredPosition: Long = -1,
+    ordinaryCompletions: Map<String, Completion> = emptyMap(),
 ) {
     val tree = TaskTree(tasks)
     private val entries = arrangements.asSequence().filter { it.date <= date }.groupBy(Arrangement::taskId)
@@ -38,11 +39,14 @@ internal class TodayPlan(
     private val dated = tasks.filter { it.isExpectedOn(date) && entries[it.id] == null }
     private val deferred = queue.filter(Arrangement::deferred).mapNotNull { tree[it.taskId] }
     private val recent = (dated + deferred.filter(::willShowInRecent)).filterNot(Task::done)
-    private val completed = (active + dated + deferred).filter(Task::done)
     val focusedId = queue.firstOrNull { it.focused && !it.deferred && tree[it.taskId]?.done == false }?.taskId
     val pendingGroups = groups(pending.sortedBy { it.id != focusedId })
     val recentGroups = groups(recent)
-    val completedGroups = groups(completed)
+    val completedGroups = tasks.mapNotNull { task ->
+        if (task.parentId != null || !task.done) return@mapNotNull null
+        val completion = repeatStatuses[task.id]?.completion ?: ordinaryCompletions[task.id]
+        if (completion?.date == date) task to completion.order else null
+    }.sortedByDescending { it.second }.map { (task, _) -> TodayGroup(task, listOf(task)) }
     val outstandingPast = arrangements.filter { entry ->
         if (entry.date >= date || entry.deferred) return@filter false
         val task = tree[entry.taskId] ?: return@filter false

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -212,11 +213,18 @@ internal fun TodayPage(
     val returnView = remember { BringIntoViewRequester() }
     val returnModifier = Modifier.focusRequester(returnFocus).bringIntoViewRequester(returnView)
     val pendingStart = 2 + (if (plan.pendingGroups.isEmpty()) 1 else 0) + (if (managing) 1 else 0)
-    val recentStart = pendingStart + plan.pendingGroups.size + 1
+    var completedExpanded by rememberSaveable(state.date) { mutableStateOf(true) }
+    val hasCompleted = plan.completedGroups.isNotEmpty()
+    val visibleCompleted = if (completedExpanded) plan.completedGroups else emptyList()
+    val completedStart = pendingStart + plan.pendingGroups.size + (if (hasCompleted) 1 else 0)
+    val recentStart = completedStart + visibleCompleted.size + 1
     val returnTarget = if (state.loaded && restoreTaskPath.isNotEmpty()) {
         val groups = buildList {
             plan.pendingGroups.forEachIndexed { index, group ->
                 add(group to TaskFocusTarget("group/${group.root.id}", pendingStart + index))
+            }
+            visibleCompleted.forEachIndexed { index, group ->
+                add(group to TaskFocusTarget("group/${group.root.id}", completedStart + index))
             }
             plan.recentGroups.forEachIndexed { index, group ->
                 add(group to TaskFocusTarget("group/${group.root.id}", recentStart + index))
@@ -252,10 +260,8 @@ internal fun TodayPage(
                     state.loadFailed -> Text("无法读取本机任务", color = MaterialTheme.colorScheme.error)
                     state.tasks.isEmpty() -> EmptyPanel("给今天一个开始", action = "记下一件事", onAction = onNew,
                         hint = "新建任务后，可以通过任务菜单加入待推进。")
-                    plan.completedGroups.isNotEmpty() && plan.recentGroups.isEmpty() ->
-                        QuietRow("今天的安排已完成", completed = true)
                     else -> TodayDropRegion(drag, "pending-empty", TodayAction.Enqueue) {
-                        QuietRow("今天还没有待推进的安排")
+                        QuietRow("暂无待推进任务")
                     }
                 }
             }
@@ -288,6 +294,36 @@ internal fun TodayPage(
                     onShowHistory = { repeatHistoryTaskId = it.id },
                 )
             }
+        }
+        if (hasCompleted) {
+            item(key = "completed-heading") {
+                val angle by animateFloatAsState(if (completedExpanded) 0f else -90f)
+                TaskSectionHeading(
+                    "今日已完成", plan.completedGroups.size,
+                    modifier = Modifier.heightIn(min = 48.dp).clip(controlShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = if (completedExpanded) "折叠" else "展开",
+                        ) { completedExpanded = !completedExpanded }
+                        .semantics { stateDescription = if (completedExpanded) "已展开" else "已折叠" },
+                    trailing = {
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.padding(end = 12.dp).rotate(angle),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                )
+            }
+        }
+        items(visibleCompleted, key = { "group/${it.root.id}" }) { group ->
+            TodayTaskCard(
+                group, plan, tree, onOpen, onToggle, onTodayAction, onMoveToToday, onProgress,
+                state, onRepeatAction,
+                focusTaskId = returnTarget?.taskId,
+                modifier = returnModifier,
+                cardModifier = Modifier.animateItem(),
+                onDelete = { deletion.request(listOf(it.id)) },
+                onShowHistory = { repeatHistoryTaskId = it.id },
+            )
         }
         if (state.loaded && !state.loadFailed && state.tasks.isNotEmpty()) {
             item(key = "recent-heading") {
@@ -338,6 +374,7 @@ private fun TodayTaskCard(
     onRepeatAction: (Task, RepeatAction) -> Unit,
     focusTaskId: String?,
     modifier: Modifier,
+    cardModifier: Modifier = Modifier,
     selected: List<String>? = null,
     drag: TodayDrag? = null,
     dropHighlighted: Boolean = false,
@@ -349,7 +386,7 @@ private fun TodayTaskCard(
     val rows = if (selected == null) group.rows else listOf(group.root)
     val rowIds = rows.mapTo(hashSetOf(), Task::id)
     val cardRows = taskCardRows(rows, rowIds, tree)
-    Column {
+    Column(cardModifier) {
         cardRows.forEachIndexed { index, row ->
             key(row.task.id) {
                 val task = row.task
@@ -366,6 +403,7 @@ private fun TodayTaskCard(
                     selection = selected?.contains(task.id),
                     onSelect = { onSelect(task, it) },
                     focusedGroup = focusedGroup,
+                    compactCompleted = group.root.done,
                     titleModifier = if (task.id == focusTaskId) dragHandle.then(modifier) else dragHandle,
                 )
             }
@@ -595,6 +633,7 @@ private fun TaskSectionHeading(
     modifier: Modifier = Modifier,
     management: TaskManagement? = null,
     onNew: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -606,6 +645,7 @@ private fun TaskSectionHeading(
                     .padding(horizontal = 7.dp, vertical = 2.dp).clearAndSetSemantics { text = AnnotatedString("$count 项") },
                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
+            trailing?.invoke(this)
         }
         if (management != null && (count > 0 || management.active)) {
             TextButton(onClick = { if (management.active) management.clear() else management.active = true }) {
@@ -621,15 +661,12 @@ private fun TaskSectionHeading(
 }
 
 @Composable
-private fun QuietRow(label: String, completed: Boolean = false) {
+private fun QuietRow(label: String) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().background(colors.surfaceContainer, controlShape).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (completed) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = colors.primary)
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-    }
+    Text(
+        label, Modifier.fillMaxWidth().background(colors.surfaceContainer, controlShape).padding(14.dp),
+        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -715,6 +752,7 @@ private fun TaskCardItem(
     selection: Boolean? = null,
     onSelect: (Boolean) -> Unit = {},
     focusedGroup: Boolean = false,
+    compactCompleted: Boolean = false,
 ) {
     var confirmStop by key(today, repeat?.due) { rememberSaveable { mutableStateOf(false) } }
     val task = row.task
@@ -741,7 +779,7 @@ private fun TaskCardItem(
     val isStep = task.parentId != null
     val rowMinHeight = if (isStep) stepRowHeight else TaskStatusTargetSize
     val hasSteps = !isStep && tree.hasSteps(task)
-    val showProgress = selection == null && !isStep && (hasSteps || task.showProgress)
+    val showProgress = !compactCompleted && selection == null && !isStep && (hasSteps || task.showProgress)
     val titleStyle = if (isStep) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
     val titleHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
     val badgeHeight = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() + 2.dp }
@@ -815,7 +853,7 @@ private fun TaskCardItem(
                             .padding(horizontal = 6.dp, vertical = 1.dp), color = tint, style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                if (repeat != null && !isStep) {
+                if (!compactCompleted && repeat != null && !isStep) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             Modifier.background(colors.onPrimaryContainer.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
@@ -832,7 +870,7 @@ private fun TaskCardItem(
                 if (parentTitle != null) {
                     Text("上级 $parentTitle", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                TaskScheduleSummary(task, today, repeat, plan.arrangement(task))
+                if (!compactCompleted) TaskScheduleSummary(task, today, repeat, plan.arrangement(task))
             }
             if (showProgress) {
                 TaskProgressRow(task.title, tree.percent(task), Modifier.padding(bottom = if (last) verticalPadding else 4.dp)) {

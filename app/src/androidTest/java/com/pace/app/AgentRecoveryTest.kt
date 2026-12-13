@@ -3,7 +3,6 @@ package com.pace.app
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
-import android.database.sqlite.SQLiteDatabase
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.util.Base64
@@ -14,8 +13,6 @@ import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.agent.ProposalVersion
 import com.pace.app.data.CardRow
-import com.pace.app.data.AdjustmentGroupsMigration
-import com.pace.app.data.ParentArrangementsMigration
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.AgentExecutionMode
 import com.pace.app.agent.confirmAgentProposal
@@ -31,7 +28,6 @@ import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
 import com.pace.app.data.ThemeMode
 import com.pace.app.domain.Workspace
-import com.pace.app.domain.TodayAction
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskReference
@@ -738,44 +734,6 @@ class AgentRecoveryTest {
         assertEquals("写报告", storage.readSnapshot().tasks.single().title)
     }
 
-    @Test
-    fun v1UpgradeKeepsUserMessagesAndHistoricalCards() = runBlocking {
-        val session = chats.newSession()
-        createTask("report", "本机任务")
-        val request = requireNotNull(chats.beginTurn(session.id, "升级前消息", false, null))
-        val report = storage.readSnapshot().tasks.single()
-        assertEquals(TaskResult.Saved, workspace.changeToday(report.reference, calendar.today(), TodayAction.Enqueue))
-        workspaceScope.coroutineContext[Job]?.cancelAndJoin()
-        database.close()
-        SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            db.restoreLegacyArrangementColumn()
-            db.execSQL("DROP TABLE adjustment_groups")
-            for (field in listOf("groupId", "groupRevision")) db.execSQL("ALTER TABLE adjustment_cards DROP COLUMN $field")
-            for (field in listOf("commands", "guard")) db.execSQL("ALTER TABLE adjustment_cards ADD COLUMN $field TEXT NOT NULL DEFAULT ''")
-            for (field in listOf("title", "description", "startDate", "expectedDate")) {
-                db.execSQL("ALTER TABLE chat_sessions ADD COLUMN task_draft_$field TEXT")
-            }
-            db.execSQL("ALTER TABLE chat_sessions ADD COLUMN memory TEXT NOT NULL DEFAULT ''")
-            db.execSQL("UPDATE chat_sessions SET memory = '以前的摘要' WHERE id = ?", arrayOf(session.id))
-            db.execSQL(
-                "INSERT INTO adjustment_cards (id,messageId,taskId,taskTitle,date,scope,reason,status) VALUES (?,?,?,?,?,?,?,?)",
-                arrayOf("old", request.id, "report", "本机任务", calendar.today().toString(), "旧方案", "", "Pending"),
-            )
-            db.version = 1
-        }
-        openDatabase()
-        assertEquals("本机任务", storage.readSnapshot().tasks.single().title)
-        assertEquals("report", storage.readSnapshot().arrangements.single().taskId)
-        assertEquals("升级前消息", chats.recentMessages(session.id).single().text)
-        val previous = chats.cards(session.id).first().single()
-        assertEquals("旧方案", previous.scope)
-        assertEquals(CardStatus.Failed.name, previous.status)
-        database.openHelper.readableDatabase.query("SELECT summary FROM archived_session_notes").use {
-            assertTrue(it.moveToFirst())
-            assertEquals("以前的摘要", it.getString(0))
-        }
-    }
-
     private suspend fun createTask(id: String, title: String) {
         assertEquals(TaskResult.Saved, workspace.editTask(
             TaskEdit(null, title, "", null, null, null, emptyList(), newTaskId = id),
@@ -791,7 +749,7 @@ class AgentRecoveryTest {
 
     private fun openDatabase() {
         workspaceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        database = Room.databaseBuilder(context, PaceDatabase::class.java, databaseName).addMigrations(AdjustmentGroupsMigration, ParentArrangementsMigration).build()
+        database = Room.databaseBuilder(context, PaceDatabase::class.java, databaseName).build()
         storage = RoomWorkspace(database, workspaceScope)
         workspace = Workspace(storage, calendar::today)
         chats = RoomChatStore(database)

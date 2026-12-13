@@ -1,6 +1,7 @@
 package com.pace.app
 
 import com.pace.app.data.InMemoryWorkspace
+import com.pace.app.domain.Completion
 import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.Arrangement
 import com.pace.app.domain.RepeatAction
@@ -172,7 +173,7 @@ class RepeatPlanTest {
         val branch = Task("branch", "阅读", parentId = root.id, weight = 37)
         val leaf = Task("leaf", "核对笔记", parentId = branch.id, weight = 23)
         val skipped = Task("skipped", "整理错题", parentId = branch.id, weight = 40)
-        val olderEvents = listOf(RepeatEvent(root.id, sunday, 4, sunday), RepeatEvent(leaf.id, sunday, 2))
+        val olderEvents = listOf(RepeatEvent(root.id, sunday, 4, Completion(sunday, 1)), RepeatEvent(leaf.id, sunday, 2))
         val workspace = InMemoryWorkspace(WorkspaceSnapshot(
             tasks = listOf(root, branch, leaf, skipped), repeatEvents = olderEvents,
         )) { monday }
