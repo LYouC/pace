@@ -1,6 +1,8 @@
 package com.pace.app
 
 import android.os.Bundle
+import android.content.Intent
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,9 +14,17 @@ import com.pace.app.ui.TodayViewModel
 import com.pace.app.ui.WorkspaceScreen
 
 class MainActivity : ComponentActivity() {
+    private val notificationTarget = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        notificationTarget.value = intent.getStringExtra(ReminderTask)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) notificationTarget.value = intent.getStringExtra(ReminderTask)
 
         val pace = application as PaceApplication
         val todayFactory = viewModelFactory {
@@ -23,6 +33,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             WorkspaceScreen(
                 viewModel(factory = todayFactory), pace.workbench, pace.agent, pace.modelSettings, pace.deviceTimeChanges,
+                notificationTarget.value, { notificationTarget.value = null },
             ) { dark ->
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark

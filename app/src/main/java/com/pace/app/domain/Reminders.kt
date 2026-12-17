@@ -11,7 +11,7 @@ internal data class Reminder(
     val date: LocalDate?,
     val time: LocalTime,
     val overrides: Map<LocalDate, LocalTime?> = emptyMap(),
-) {
+) : java.io.Serializable {
     fun timeOn(day: LocalDate) = overrides.getOrDefault(day, time)
     fun onDay(day: LocalDate, value: LocalTime?) = copy(
         overrides = if (value == time) overrides - day else (overrides + (day to value)).toSortedMap(),

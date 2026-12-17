@@ -171,6 +171,8 @@ internal fun WorkspaceScreen(
     agent: AgentCoordinator,
     modelSettings: ModelSettingsStore,
     deviceTimeChanges: StateFlow<Long>,
+    notificationTarget: String?,
+    consumeTarget: () -> Unit,
     onDarkChange: (Boolean) -> Unit,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
@@ -188,7 +190,7 @@ internal fun WorkspaceScreen(
             agentExecutionMode = agentExecutionMode, onAgentExecutionModeChange = workbench::setAgentExecutionMode,
             skipTodayActions = model.skipTodayActions,
             todayManagement = model.todayManagement, taskListManagement = model.taskListManagement,
-            taskListWrites = model.taskListWrites,
+            taskListWrites = model.taskListWrites, notificationTarget = notificationTarget, consumeTarget = consumeTarget,
         )
     }
 }
@@ -218,6 +220,8 @@ private fun WorkspaceContent(
     todayManagement: TaskManagement = remember { TaskManagement() },
     taskListManagement: TaskManagement = remember { TaskManagement() },
     taskListWrites: TaskListWrites? = null,
+    notificationTarget: String? = null,
+    consumeTarget: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -256,6 +260,15 @@ private fun WorkspaceContent(
         }
         agent?.focusedTaskId = it.id
         nav.navigate("task/${Uri.encode(it.id)}")
+    }
+    LaunchedEffect(notificationTarget, state.loaded) {
+        if (notificationTarget != null && state.loaded) {
+            consumeTarget()
+            state.plan.tree[notificationTarget]?.let {
+                sheetOpen = false
+                if (entry?.arguments?.getString("id") != it.id) openTask(it)
+            }
+        }
     }
     val back: () -> Unit = { nav.popBackStack() }
     val snackbar = remember { SnackbarHostState() }

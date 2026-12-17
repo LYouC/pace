@@ -14,6 +14,7 @@ import com.pace.app.domain.Importance
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskEdit
+import com.pace.app.domain.Reminder
 import com.pace.app.domain.TaskResult
 import java.time.DayOfWeek
 import java.math.BigDecimal
@@ -65,6 +66,7 @@ internal data class TaskDetailFields(
     val showProgress: Boolean = false,
     val weight: Int? = null,
     val progress: Int = 0,
+    val reminders: List<Reminder> = emptyList(),
 )
 
 internal fun Task?.detailFields(): TaskDetailFields {
@@ -77,7 +79,7 @@ internal fun Task?.detailFields(): TaskDetailFields {
     }
     return TaskDetailFields(
         this?.title.orEmpty(), this?.description.orEmpty(), this?.importance, schedule,
-        this?.showProgress ?: false, this?.weight, this?.progress ?: 0,
+        this?.showProgress ?: false, this?.weight, this?.progress ?: 0, this?.reminders.orEmpty(),
     )
 }
 
@@ -93,6 +95,7 @@ internal val TaskDetailFieldsSaver = Saver<TaskDetailFields, Bundle>(
         putBoolean("showProgress", fields.showProgress)
         fields.weight?.let { putInt("weight", it) }
         putInt("progress", fields.progress)
+        putSerializable("reminders", ArrayList(fields.reminders))
     } },
     restore = { bundle ->
         TaskDetailFields(
@@ -101,7 +104,7 @@ internal val TaskDetailFieldsSaver = Saver<TaskDetailFields, Bundle>(
             TaskScheduleDraft(bundle.getString("frequency")?.let(RepeatFrequency::valueOf), bundle.getString("start"),
                 bundle.getString("end"), bundle.getInt("weekdays")),
             bundle.getBoolean("showProgress"), bundle.getInt("weight").takeIf { bundle.containsKey("weight") },
-            bundle.getInt("progress"),
+            bundle.getInt("progress"), bundle.getSerializable("reminders", ArrayList::class.java)?.filterIsInstance<Reminder>().orEmpty(),
         )
     },
 )
@@ -133,6 +136,9 @@ internal fun mergeTaskDetail(base: TaskDetailFields, draft: TaskDetailFields, sa
             pick("显示进度", base.showProgress, draft.showProgress, saved.showProgress) { if (it) "开启" else "关闭" },
             pick("步骤权重", base.weight, draft.weight, saved.weight) { it?.let { value -> BigDecimal.valueOf(value.toLong(), 2).toPlainString() } ?: "平均分配" },
             pick("进度", base.progress, draft.progress, saved.progress) { progressLabels[it] },
+            pick("提醒", base.reminders, draft.reminders, saved.reminders) { rules ->
+                rules.joinToString("、") { it.label() }.ifEmpty { "无" }
+            },
         )
     }
     return TaskDetailMerge(fields(keepDraft = true), fields(keepDraft = false), conflicts)

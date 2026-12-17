@@ -25,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asStateFlow
 
 class PaceApplication : Application() {
@@ -36,8 +38,11 @@ class PaceApplication : Application() {
         Room.databaseBuilder(this, PaceDatabase::class.java, "workspace.db").addMigrations(ReminderMigration).build()
     }
     internal val calendar by lazy { WorkspaceCalendar(Clock.systemUTC()) { announcedZone ?: ZoneId.systemDefault() } }
+    internal val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val storage by lazy { RoomWorkspace(database, background) }
+    internal val reminderNotifications by lazy { ReminderNotifications(this) }
     internal val workspace by lazy {
-        Workspace(RoomWorkspace(database, CoroutineScope(SupervisorJob() + Dispatchers.IO)), calendar::today) { calendar.now().toLocalDateTime() }
+        Workspace(storage, calendar::today) { calendar.now().toLocalDateTime() }
     }
     internal val workbench by lazy {
         WorkbenchPreferences(getSharedPreferences("workbench", MODE_PRIVATE), ::applyTheme)
@@ -71,6 +76,11 @@ class PaceApplication : Application() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        background.launch {
+            combine(storage.snapshot, deviceTimeChanges) { snapshot, _ -> snapshot }.collect { snapshot ->
+                if (snapshot.loaded && !snapshot.loadFailed) reminderNotifications.sync()
+            }
+        }
         applyTheme(workbench.theme.value)
     }
 

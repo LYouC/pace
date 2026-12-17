@@ -388,6 +388,7 @@ internal fun TaskDetailsPage(
         weightError = message
         revealField(weightField)
     }
+    val requestNotification = rememberNotificationRequest()
     val finishedSave = writeState as? TaskFormWriteState.SaveFinished
     val awaitingSavedTask = finishedSave?.result == TaskResult.Saved && task != null &&
         finishedSave.edit.task?.let { task.version <= it.version } == true
@@ -412,7 +413,12 @@ internal fun TaskDetailsPage(
             }
         }
         formWrite.acknowledge(finishedSave)
-        if (result == TaskResult.Saved) onBack()
+        if (result == TaskResult.Saved) {
+            if (!finishedSave.edit.reminders.isNullOrEmpty() && finishedSave.edit.reminders != baseFields.reminders) {
+                requestNotification()
+            }
+            onBack()
+        }
     }
     val finishedAction = writeState as? TaskFormWriteState.ActionFinished
     LaunchedEffect(finishedAction) {
