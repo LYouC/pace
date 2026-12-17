@@ -80,8 +80,13 @@ internal suspend fun applyDetailAction(
     }
 }
 
-internal fun WorkspaceSnapshot.edit(edit: TaskEdit, date: LocalDate): WorkspaceSnapshot {
-    val updatedTasks = TaskTree(tasks).edit(if (edit.repeatDue == null) edit else edit.copy(progress = null), date)
+internal fun WorkspaceSnapshot.edit(
+    edit: TaskEdit, date: LocalDate, now: java.time.LocalDateTime = date.atStartOfDay(),
+): WorkspaceSnapshot {
+    val saved = TaskTree(tasks).edit(if (edit.repeatDue == null) edit else edit.copy(progress = null), date)
+    val updatedTasks = if (edit.reminders == null) saved else saved.map { task ->
+        if (task.id == (edit.task?.id ?: edit.newTaskId)) task.withReminders(edit.reminders, now) else task
+    }
     val repeatProgress = edit.progress
     val repeatDue = edit.repeatDue
     val events = if (repeatProgress != null && repeatDue != null && edit.task != null) {
@@ -190,6 +195,7 @@ internal fun WorkspaceSnapshot.delete(
     val ids = remaining.mapTo(hashSetOf(), Task::id)
     val next = copy(
         tasks = remaining,
+        history = history.filter { it.taskId in ids },
         arrangements = arrangements.filter { it.taskId in ids },
         repeatEvents = repeatEvents.filter { it.taskId in ids },
         ordinaryCompletions = ordinaryCompletions.filterKeys { it in ids },

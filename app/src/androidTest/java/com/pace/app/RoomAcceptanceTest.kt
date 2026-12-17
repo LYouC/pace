@@ -10,6 +10,9 @@ import com.pace.app.domain.DeleteTasksResult
 import com.pace.app.domain.DetailAction
 import com.pace.app.domain.DetailActionResult
 import com.pace.app.data.PaceDatabase
+import com.pace.app.data.ReminderMigration
+import com.pace.app.domain.Reminder
+import java.time.LocalTime
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
 import com.pace.app.domain.Workspace
@@ -237,7 +240,28 @@ class RoomAcceptanceTest {
     }
 
     @Test
-    fun freshDatabasePersistsWorkspaceAndConversationAfterReopen() = runBlocking {
+    fun reminderPersistenceAndCascade() = runBlocking {
+        val reminder = Reminder("r", null, LocalTime.NOON).onDay(thursday, null)
+        val edit = TaskEdit(null, "锻炼", "", null, null, null, emptyList(), newTaskId = "run",
+            repeatRule = RepeatRule(RepeatFrequency.Daily), reminders = listOf(reminder))
+        assertEquals(TaskResult.Saved, workspace.editTask(edit))
+        assertEquals(reminder, storage.readSnapshot().tasks.single().reminders.single())
+        val later = Workspace(storage, { thursday })
+        later.settleReminders()
+        assertEquals(wednesday.atTime(12, 0), storage.readSnapshot().history.single().at)
+        val current = storage.readSnapshot().tasks.single()
+        later.applyDetailAction(current.reference, DetailAction.Delete, thursday, null, emptyList())
+        assertTrue(storage.readSnapshot().history.isEmpty())
+        for (table in listOf("reminder_overrides", "reminders", "reminder_history")) {
+            database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use {
+                it.moveToFirst()
+                assertEquals(0, it.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    fun versionOneUpgradePreservesWorkspaceAndConversation() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "workspace-${UUID.randomUUID()}.db"
         try {
@@ -267,7 +291,13 @@ class RoomAcceptanceTest {
                 scope.coroutineContext.job.cancelAndJoin()
                 fresh.close()
             }
-            val reopened = Room.databaseBuilder(context, PaceDatabase::class.java, name).build()
+            // Recreate the v1 schema by removing only the three added tables.
+            context.openOrCreateDatabase(name, 0, null).use { db ->
+                for (table in listOf("reminder_overrides", "reminders", "reminder_history")) db.execSQL("DROP TABLE $table")
+                db.version = 1
+            }
+            val reopened = Room.databaseBuilder(context, PaceDatabase::class.java, name)
+                .addMigrations(ReminderMigration).build()
             val reopenedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
                 val room = Workspace(RoomWorkspace(reopened, reopenedScope), calendar::today)

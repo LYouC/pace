@@ -21,6 +21,7 @@ internal data class Task(
     val showProgress: Boolean = false,
     val weight: Int? = null,
     val repeatSchedule: RepeatSchedule? = null,
+    val reminders: List<Reminder> = emptyList(),
 ) {
     val done: Boolean get() = progress == 4
     val reference: TaskReference get() = TaskReference(id, version)
@@ -49,12 +50,13 @@ internal data class TaskEdit(
     val repeatDue: LocalDate? = null,
     val stepIds: List<String>? = null,
     val expectedRepeatProgress: Int? = null,
+    val reminders: List<Reminder>? = null,
 )
 
 internal enum class TaskError {
     Missing, Changed, TitleRequired, TitleTooLong, InvalidDates, ParentCompleted, TooManySteps, StepNestingUnavailable,
     DateChanged, ArrangementUnavailable, ArrangementSourceMissing, InvalidProgress, InvalidWeight, RepeatWeekdaysRequired,
-    RepeatUnavailable, Storage
+    RepeatUnavailable, InvalidReminder, Storage
 }
 
 internal sealed interface TaskResult {
@@ -126,6 +128,13 @@ internal class TaskTree(private val tasks: List<Task>) {
             showProgress = edit.showProgress,
             weight = edit.weight.takeIf { task.parentId != null },
             repeatSchedule = schedule,
+            reminders = when {
+                (task.repeatSchedule == null) != (schedule == null) -> emptyList()
+                schedule == null -> task.reminders
+                else -> task.reminders.map { rule ->
+                    rule.copy(overrides = rule.overrides.filterKeys { it >= schedule.since && schedule.rule.matches(it) })
+                }
+            },
         )
         val added = steps.mapIndexed { index, name ->
             Task(stepIds?.get(index) ?: UUID.randomUUID().toString(), name, parentId = saved.id, progress = if (saved.done) 4 else 0)

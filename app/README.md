@@ -9,7 +9,7 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 按改动指定 JVM 测试类。仅在改动 Agent 模块时运行 Agent 测试。隔离的 API 37 测试机可用 `-Pandroid.testInstrumentationRunnerArguments.class` 限定 `:app:connectedDebugAndroidTest` 的范围。`com.pace.app.RoomAcceptanceTest` 验证数据库，`com.pace.app.ui.ReplyMarkdownTest` 检查加粗和代码围栏跨分片的排版，以及重开会话后的正文和系统复制。设备测试运行器可能清理测试安装。
 
-应用使用 Room 数据库 `workspace.db`。首次运行此结构时工作区和会话为空，不读取、迁移或删除旧 `pace.db`。偏好设置与模型凭据独立存储。用 `RoomAcceptanceTest` 核对新库写入、重开后完成顺序和撤销。
+应用使用 Room 数据库 `workspace.db`。版本 1 升级到版本 2 保留工作区和会话，不读取、迁移或删除旧 `pace.db`。偏好设置与模型凭据独立存储。用 `RoomAcceptanceTest` 核对新库写入、重开后完成顺序和撤销。
 
 ## Release 签名
 

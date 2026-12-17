@@ -30,6 +30,8 @@ import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.WorkspaceStorage
+import com.pace.app.domain.ReminderOccurrence
+import java.time.LocalDateTime
 import java.time.LocalDate
 import java.time.DayOfWeek
 import kotlinx.coroutines.CoroutineScope
@@ -160,6 +162,8 @@ private fun RepeatEvent.toRow() = RepeatEventRow(taskId, due.toString(), progres
 
 internal data class TaskRelations(
     @Embedded val task: TaskRow,
+    @Relation(entity = ReminderRow::class, parentColumn = "id", entityColumn = "taskId") val reminders: List<ReminderRelations>,
+    @Relation(parentColumn = "id", entityColumn = "taskId") val history: List<HistoryRow>,
     @Relation(parentColumn = "id", entityColumn = "taskId") val arrangements: List<ArrangementRow>,
     @Relation(parentColumn = "id", entityColumn = "taskId") val events: List<RepeatEventRow>,
 )
@@ -195,13 +199,15 @@ internal interface TaskDao {
 
 @Database(
     entities = [
+        ReminderRow::class, OverrideRow::class, HistoryRow::class,
         TaskRow::class, ArrangementRow::class, RepeatEventRow::class,
         SessionRow::class, MessageRow::class, CardRow::class, AdjustmentGroupRow::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 internal abstract class PaceDatabase : RoomDatabase() {
+    abstract fun reminderDao(): ReminderDao
     abstract fun taskDao(): TaskDao
     abstract fun chatDao(): ChatDao
 }
@@ -223,7 +229,11 @@ internal class RoomWorkspace(
     override suspend fun readSnapshot() = dao.readWorkspace().toSnapshot()
 
     private fun List<TaskRelations>.toSnapshot() = WorkspaceSnapshot(
-        tasks = map { it.task.toTask() },
+        tasks = map { row ->
+            row.task.toTask().copy(reminders = row.reminders.sortedBy { it.rule.id }.map(ReminderRelations::toRule))
+        },
+        checked = flatMap { it.reminders }.associate { it.rule.id to LocalDateTime.parse(it.rule.checked) },
+        history = flatMap { row -> row.history.map { ReminderOccurrence(it.taskId, it.reminderId, LocalDateTime.parse(it.at)) } },
         arrangements = flatMap { entry -> entry.arrangements.map(ArrangementRow::toArrangement) },
         repeatEvents = flatMap { entry -> entry.events.map(RepeatEventRow::toEvent) },
         ordinaryCompletions = mapNotNull { row -> row.task.completion?.let { row.task.id to it.toCompletion() } }.toMap(),
@@ -252,6 +262,7 @@ internal class RoomWorkspace(
             it.id in original && (it != original[it.id] || next.ordinaryCompletions[it.id] != current.ordinaryCompletions[it.id])
         }.map { it.toRow(next.ordinaryCompletions[it.id]) })
         dao.insertTasks(next.tasks.filterNot { it.id in original }.map { it.toRow(next.ordinaryCompletions[it.id]) })
+        database.reminderDao().persist(current, next)
         val previousArrangements = current.arrangements.associateBy { it.date to it.taskId }
         val previousEvents = current.repeatEvents.associateBy { it.due to it.taskId }
         val arrangementKeys = next.arrangements.mapTo(hashSetOf()) { it.date to it.taskId }

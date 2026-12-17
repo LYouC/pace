@@ -617,6 +617,7 @@ internal fun TaskError.message(): String = when (this) {
     TaskError.Changed -> "任务已更新，请返回后重新打开"
     TaskError.TitleRequired -> "请输入名称"
     TaskError.TitleTooLong -> "任务或步骤名称最多 200 个字符"
+    TaskError.InvalidReminder -> "请检查提醒时间，不能重复或设置在过去"
     TaskError.InvalidDates -> "预计结束日期不能早于开始日期"
     TaskError.ParentCompleted -> "请先恢复已完成的上级"
     TaskError.TooManySteps -> "直接步骤最多 99 个"

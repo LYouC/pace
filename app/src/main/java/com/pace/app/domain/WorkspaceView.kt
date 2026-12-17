@@ -5,7 +5,11 @@ import java.time.LocalDate
 internal class WorkspaceView(
     private val snapshot: WorkspaceSnapshot,
     val date: LocalDate,
+    val now: java.time.LocalDateTime = date.atStartOfDay(),
 ) {
+    val reminders = ReminderPlan(snapshot, now)
+    val reminderHistory by lazy { reminders.settle().history.sortedByDescending { it.at } }
+
     companion object {
         fun empty(date: LocalDate) = WorkspaceView(WorkspaceSnapshot(loaded = false), date)
     }
@@ -30,7 +34,7 @@ internal class WorkspaceView(
     fun savedArrangements() = snapshot.arrangements
 
     fun preview(change: (WorkspaceDraft) -> WorkspaceDraft): WorkspaceChange {
-        val tasks = describeWorkspaceChanges(snapshot, change(WorkspaceDraft(snapshot)).result())
+        val tasks = describeWorkspaceChanges(snapshot, change(WorkspaceDraft(snapshot, now)).result())
         return WorkspaceChange(workspaceFingerprint(snapshot, tasks.map { it.id }), tasks)
     }
 }

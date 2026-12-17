@@ -14,6 +14,7 @@ import com.pace.app.data.PaceDatabase
 import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
+import com.pace.app.data.ReminderMigration
 import com.pace.app.data.ThemeMode
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.Workspace
@@ -32,11 +33,11 @@ class PaceApplication : Application() {
     private val timeChange = MutableStateFlow(0L)
     internal val deviceTimeChanges = timeChange.asStateFlow()
     private val database by lazy {
-        Room.databaseBuilder(this, PaceDatabase::class.java, "workspace.db").build()
+        Room.databaseBuilder(this, PaceDatabase::class.java, "workspace.db").addMigrations(ReminderMigration).build()
     }
     internal val calendar by lazy { WorkspaceCalendar(Clock.systemUTC()) { announcedZone ?: ZoneId.systemDefault() } }
     internal val workspace by lazy {
-        Workspace(RoomWorkspace(database, CoroutineScope(SupervisorJob() + Dispatchers.IO)), calendar::today)
+        Workspace(RoomWorkspace(database, CoroutineScope(SupervisorJob() + Dispatchers.IO)), calendar::today) { calendar.now().toLocalDateTime() }
     }
     internal val workbench by lazy {
         WorkbenchPreferences(getSharedPreferences("workbench", MODE_PRIVATE), ::applyTheme)
