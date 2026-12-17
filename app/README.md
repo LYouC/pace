@@ -17,6 +17,8 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 ### GitHub Actions 发布
 
+`v0.9.0` 使用安装版本号 7。由 `v0.8.0` 升级时沿用发布签名，首次打开应用会自动升级工作区数据库。
+
 打标签前先运行 `./gradlew :app:assembleRelease`，用 Android SDK Build Tools 的 `aapt dump badging <APK 路径>` 核对产物中的 `versionName` 和 `versionCode`。工作流使用标签所指提交的 [app/build.gradle.kts](build.gradle.kts) 中的版本配置。
 
 在仓库的 **Settings → Secrets and variables → Actions** 中添加以下 Repository secrets。沿用同一把发布签名密钥以支持覆盖安装。安装包签名不负责数据库迁移。
