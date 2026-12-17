@@ -117,6 +117,9 @@ import com.pace.app.domain.DetailActionResult
 import com.pace.app.domain.Importance
 import com.pace.app.domain.MaxTaskTitleLength
 import com.pace.app.domain.RepeatEvent
+import com.pace.app.domain.reminderShift
+import com.pace.app.domain.shiftBy
+import java.time.LocalDateTime
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.RepeatStatus
@@ -341,6 +344,9 @@ internal fun TaskDetailsPage(
     var weight by rememberSaveable(task?.id) {
         mutableStateOf(task?.weight?.let { BigDecimal.valueOf(it.toLong(), 2).toPlainString() }.orEmpty())
     }
+    var reminders by rememberSaveable(task?.id) { mutableStateOf(ArrayList(task?.reminders.orEmpty())) }
+    var shiftEdit by remember { mutableStateOf<TaskEdit?>(null) }
+    var convert by remember { mutableStateOf<(() -> Unit)?>(null) }
     val originalRule = task?.repeatSchedule?.rule
     var frequency by rememberSaveable(task?.id) { mutableStateOf(originalRule?.frequency) }
     var weekdays by rememberSaveable(task?.id) {
@@ -363,6 +369,16 @@ internal fun TaskDetailsPage(
     val invalidStepField = remember { BringIntoViewRequester() }
     val dateFields = remember { BringIntoViewRequester() }
     val weightField = remember { BringIntoViewRequester() }
+    fun currentRule() = frequency?.let {
+        RepeatRule(
+            it,
+            if (it == RepeatFrequency.Weekly) {
+                DayOfWeek.entries.filterTo(linkedSetOf()) { day -> weekdays and (1 shl day.ordinal) != 0 }
+            } else emptySet(),
+            repeatStart?.let(LocalDate::parse).takeIf { _ -> it == RepeatFrequency.DateRange },
+            repeatEnd?.let(LocalDate::parse).takeIf { _ -> it == RepeatFrequency.DateRange },
+        )
+    }
     val writeState = formWrite.state
     val saving = writeState != TaskFormWriteState.Ready
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
@@ -582,8 +598,10 @@ internal fun TaskDetailsPage(
                     }
                     DetailSelector("重复规则", frequency, listOf(null) + RepeatFrequency.entries, { it.label() },
                         icon = { DetailIcon(Icons.Outlined.Refresh) }) {
-                        frequency = it
-                        dateError = null
+                        val change = { frequency = it; dateError = null }
+                        if ((frequency == null) != (it == null) && reminders.isNotEmpty()) {
+                            convert = { reminders = arrayListOf(); change() }
+                        } else change()
                     }
                     Column(Modifier.fillMaxWidth().animateContentSize(tween(210))) {
                         when (frequency) {
@@ -611,6 +629,9 @@ internal fun TaskDetailsPage(
                                 }
                             }
                         }
+                    }
+                    ReminderEditor(reminders, frequency != null, currentRule(), start?.let(LocalDate::parse)) {
+                        reminders = ArrayList(it)
                     }
                 } else {
                     inheritedRule?.let { rule ->
@@ -743,16 +764,7 @@ internal fun TaskDetailsPage(
                     dateError = null
                     weightError = null
                     focusManager.clearFocus()
-                    val rule = frequency?.let {
-                        RepeatRule(
-                            it,
-                            if (it == RepeatFrequency.Weekly) {
-                                DayOfWeek.entries.filterTo(linkedSetOf()) { day -> weekdays and (1 shl day.ordinal) != 0 }
-                            } else emptySet(),
-                            repeatStart?.let(LocalDate::parse).takeIf { _ -> it == RepeatFrequency.DateRange },
-                            repeatEnd?.let(LocalDate::parse).takeIf { _ -> it == RepeatFrequency.DateRange },
-                        )
-                    }
+                    val rule = currentRule()
                     val edit = TaskEdit(
                         task = task?.let { TaskReference(it.id, draftVersion()) },
                         title = name,
@@ -770,10 +782,39 @@ internal fun TaskDetailsPage(
                         repeatRule = rule,
                         repeatDue = draftDue?.let(LocalDate::parse),
                         expectedRepeatProgress = savedProgress.takeIf { draftDue != null },
+                        reminders = reminders.takeIf { it != baseFields.reminders }?.map { reminder ->
+                            if (rule == null || rule == originalRule) reminder else reminder.copy(
+                                overrides = reminder.overrides.filterKeys { it >= today && rule.matches(it) },
+                            )
+                        },
                     )
-                    formWrite.save(edit, onSave)
+                    val delta = task?.let { reminderShift(it, edit.expectedStart, edit.expectedEnd) } ?: 0L
+                    if (delta != 0L && rule == null && reminders.any {
+                            it in baseFields.reminders && it.date != null && it.date.atTime(it.time) > LocalDateTime.now()
+                        }) shiftEdit = edit
+                    else formWrite.save(edit, onSave)
                 }) { Text("保存$kind") }
             }
+        }
+    }
+    convert?.let { change ->
+        AlertDialog(
+            onDismissRequest = { convert = null },
+            title = { Text("切换任务类型？") },
+            text = { Text("切换后将清除原来的提醒设置，已到点的历史会保留。") },
+            confirmButton = { TextButton(onClick = { change(); convert = null }) { Text("切换") } },
+            dismissButton = { TextButton(onClick = { convert = null }) { Text("取消") } },
+        )
+    }
+    shiftEdit?.let { edit ->
+        val delta = reminderShift(requireNotNull(task), edit.expectedStart, edit.expectedEnd)
+        val now = LocalDateTime.now()
+        val shifted = reminders.filter { it in baseFields.reminders && it.date != null && it.date.atTime(it.time) > now }
+            .shiftBy(delta, now)
+        ShiftReminderDialog(shifted, { shiftEdit = null }) { move ->
+            shiftEdit = null
+            val updated = reminders.map { item -> shifted.firstOrNull { it.id == item.id } ?: item }
+            formWrite.save(if (move) edit.copy(reminders = updated) else edit, onSave)
         }
     }
     when (writeState) {
@@ -802,12 +843,13 @@ internal fun TaskDetailsPage(
             (draftDue != repeat?.due?.toString() || steps.isNotEmpty() || locked || repeat?.canAct == false)
         val weightValue = parseStepWeight(weight)
         val draft = TaskDetailFields(name, description, importance, schedule, showProgress, weightValue,
-            if (needsProgressReview) latest.progress else progress)
+            if (needsProgressReview) latest.progress else progress, reminders)
         val merge = mergeTaskDetail(baseFields.copy(progress = savedProgress), draft, latest)
         val applyMerge: (TaskDetailFields) -> Unit = { fields ->
             name = fields.name
             description = fields.description
             importance = fields.importance
+            reminders = ArrayList(fields.reminders)
             frequency = fields.schedule.frequency
             when (frequency) {
                 null -> {

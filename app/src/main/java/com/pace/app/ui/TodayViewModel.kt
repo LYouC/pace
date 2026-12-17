@@ -29,6 +29,7 @@ internal data class TodayUiState(
     val zone: ZoneId,
 ) {
     val date get() = workspace.date
+    val upcoming = workspace.reminders.upcoming()
     val tasks get() = workspace.tasks
     val loaded get() = workspace.loaded
     val loadFailed get() = workspace.loadFailed
@@ -42,22 +43,22 @@ internal class TodayViewModel(
     private val workspace: Workspace,
     private val calendar: WorkspaceCalendar,
 ) : ViewModel() {
-    private val localDateAndZone = MutableStateFlow(calendar.now().let { it.toLocalDate() to it.zone })
+    private val localDateAndZone = MutableStateFlow(calendar.now())
     val todayManagement = TaskManagement()
     val taskListManagement = TaskManagement()
     val taskListWrites = TaskListWrites(viewModelScope)
     val skipTodayActions = SkipTodayActions(viewModelScope, workspace::setTodaySkipped)
 
-    val uiState = workspace.observe(localDateAndZone) { view, (_, zone) -> TodayUiState(view, zone) }
+    val uiState = workspace.observe(localDateAndZone) { view, reading -> TodayUiState(view, reading.zone) }
         .flowOn(Dispatchers.Default)
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            localDateAndZone.value.let { (date, zone) -> TodayUiState(WorkspaceView.empty(date), zone) },
+            localDateAndZone.value.let { TodayUiState(WorkspaceView.empty(it.toLocalDate()), it.zone) },
         )
 
     suspend fun editTask(edit: TaskEdit) = workspace.editTask(edit)
-    suspend fun moveToToday(task: TaskReference, date: LocalDate) = workspace.moveToToday(task, date)
+    suspend fun moveToToday(task: TaskReference, date: LocalDate, move: Boolean) = workspace.moveToToday(task, date, move)
     suspend fun setCompleted(task: TaskReference, done: Boolean, due: LocalDate?) =
         workspace.setTaskCompleted(task, done, due)
     fun deleteTasks(management: TaskManagement, requests: List<TaskDeletionRequest>) {
@@ -75,9 +76,12 @@ internal class TodayViewModel(
 
     fun refreshDate(): Long {
         val day = calendar.currentDay()
-        if (day.date != localDateAndZone.value.first) todayManagement.clear()
-        localDateAndZone.value = day.date to day.zone
-        return day.millisUntilNextDay
+        if (day.date != localDateAndZone.value.toLocalDate()) todayManagement.clear()
+        val current = calendar.now()
+        localDateAndZone.value = current
+        val next = uiState.value.upcoming.firstOrNull { it.at > current.toLocalDateTime() } ?: return day.millisUntilNextDay
+        val wait = java.time.Duration.between(current, next.at.atZone(current.zone)).toMillis()
+        return minOf(day.millisUntilNextDay, wait.coerceAtLeast(1))
     }
 }
 

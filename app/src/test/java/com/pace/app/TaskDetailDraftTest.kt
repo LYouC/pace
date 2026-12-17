@@ -17,6 +17,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskDetailDraftTest {
+    @Test fun remindersMergeWithTitleAndExposeConflictingTimes() {
+        val base = TaskDetailFields(name = "报告")
+        val rule = com.pace.app.domain.Reminder("r", null, java.time.LocalTime.NOON)
+        val draft = base.copy(reminders = listOf(rule))
+        val rename = base.copy(name = "总结")
+        assertEquals(draft.copy(name = "总结"), mergeTaskDetail(base, draft, rename).keepDraft)
+        val conflict = mergeTaskDetail(base, draft, base.copy(reminders = listOf(rule.copy(time = rule.time.plusHours(1)))))
+        assertEquals("提醒", conflict.conflicts.single().name)
+        assertEquals(draft, conflict.keepDraft)
+    }
+
     @Test
     fun disjointChangesKeepTheDraftAndLatestFields() {
         val original = TaskDetailFields(name = "报告", description = "旧进展")

@@ -64,8 +64,8 @@ internal class Workspace(
 
     suspend fun settleReminders() = update { it }
 
-    fun <T> observe(time: Flow<Pair<LocalDate, java.time.ZoneId>>, present: (WorkspaceView, Pair<LocalDate, java.time.ZoneId>) -> T): Flow<T> =
-        combine(storage.snapshot, time) { snapshot, reading -> present(WorkspaceView(snapshot, reading.first, now()), reading) }
+    fun <T> observe(time: Flow<java.time.ZonedDateTime>, present: (WorkspaceView, java.time.ZonedDateTime) -> T): Flow<T> =
+        combine(storage.snapshot, time) { snapshot, reading -> present(WorkspaceView(snapshot, reading.toLocalDate(), now()), reading) }
 
     suspend fun read(date: LocalDate): WorkspaceView = WorkspaceView(storage.readSnapshot(), date, now())
 

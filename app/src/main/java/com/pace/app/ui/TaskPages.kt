@@ -212,7 +212,8 @@ internal fun TodayPage(
     val returnFocus = remember { FocusRequester() }
     val returnView = remember { BringIntoViewRequester() }
     val returnModifier = Modifier.focusRequester(returnFocus).bringIntoViewRequester(returnView)
-    val pendingStart = 2 + (if (plan.pendingGroups.isEmpty()) 1 else 0) + (if (managing) 1 else 0)
+    val reminders = reminderSection(state, today = true)
+    val pendingStart = 2 + reminders.itemCount + (if (plan.pendingGroups.isEmpty()) 1 else 0) + (if (managing) 1 else 0)
     var completedExpanded by rememberSaveable(state.date) { mutableStateOf(true) }
     val hasCompleted = plan.completedGroups.isNotEmpty()
     val visibleCompleted = if (completedExpanded) plan.completedGroups else emptyList()
@@ -232,7 +233,7 @@ internal fun TodayPage(
         }
         restoreTaskPath.firstNotNullOfOrNull { id ->
             groups.firstOrNull { (group, _) -> group.rows.any { it.id == id } }?.second?.copy(taskId = id)
-        } ?: TaskFocusTarget("pending-heading", 1)
+        } ?: TaskFocusTarget("pending-heading", 1 + reminders.itemCount)
     } else null
     RestoreListFocus(list, returnTarget, returnFocus, returnView, onFocusRestored)
     LazyColumn(
@@ -243,6 +244,7 @@ internal fun TodayPage(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { TodayHeader(state.date, energy, onEnergyChange) }
+        reminderItems(reminders, state, onOpen)
         item(key = "pending-heading") {
             TodayDropRegion(drag, "pending", TodayAction.Enqueue) {
                 TaskSectionHeading(
@@ -453,15 +455,17 @@ internal fun TaskListPage(
     val managing = management.active
     val plan = state.plan
     val tree = plan.tree
-    val visible = remember(state, query, importance, completion, type) {
+    val matching = remember(state, query, importance, type) {
         val search = query.trim()
         state.orderedTasks.filter { task ->
             task.title.contains(search, ignoreCase = true) &&
                 (importance == ImportanceFilter.All || task.importance == importance.value) &&
-                (type == TypeFilter.All || (task.id in state.repeating) == (type == TypeFilter.Repeat)) &&
-                (completion == CompletionFilter.All || tree.root(task).done == (completion == CompletionFilter.Done))
+                (type == TypeFilter.All || (task.id in state.repeating) == (type == TypeFilter.Repeat))
         }
     }
+    val visible = matching.filter { completion == CompletionFilter.All || tree.root(it).done == (completion == CompletionFilter.Done) }
+    val reminders = reminderSection(state, today = false, ids = matching.mapTo(hashSetOf(), Task::id),
+        future = completion != CompletionFilter.Done, history = completion != CompletionFilter.Open)
     val visibleIds = remember(visible) { visible.mapTo(hashSetOf(), Task::id) }
     val taskRows = remember(visible, tree, visibleIds) { taskCardRows(visible, visibleIds, tree) }
     val selectedIds = management.selected.filter { it in visibleIds }
@@ -477,7 +481,7 @@ internal fun TaskListPage(
     val restoreId = restoreTaskPath.firstOrNull { it in visibleIds }
     val returnTarget = if (state.loaded && restoreTaskPath.isNotEmpty()) {
         if (restoreId == null) TaskFocusTarget("filters", 2) else TaskFocusTarget(
-            restoreId, 3 + (if (managing) 1 else 0) + taskRows.indexOfFirst { it.task.id == restoreId }, restoreId,
+            restoreId, 4 + reminders.itemCount + (if (managing) 1 else 0) + taskRows.indexOfFirst { it.task.id == restoreId }, restoreId,
         )
     } else null
     val activeCompletionFilter = completion != CompletionFilter.All
@@ -514,6 +518,9 @@ internal fun TaskListPage(
                     }
                 }
             }
+        }
+        reminderItems(reminders, state, onOpen)
+        item(key = "tasks-heading") {
             TaskSectionHeading(
                 "任务", visible.size, management = management,
                 onNew = onNew.takeIf { state.loaded && !state.loadFailed },
@@ -627,7 +634,7 @@ internal fun SectionHeading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TaskSectionHeading(
+internal fun TaskSectionHeading(
     title: String,
     count: Int,
     modifier: Modifier = Modifier,

@@ -33,13 +33,21 @@ internal fun List<Reminder>.shiftBy(days: Long, now: LocalDateTime) = map {
     if (it.date != null && it.date.atTime(it.time) > now) it.copy(date = it.date.plusDays(days)) else it
 }
 
+internal fun List<Reminder>.hasTimeConflict(): Boolean {
+    if (distinctBy { it.date to it.time }.size != size) return true
+    return flatMap { it.overrides.keys }.distinct().any { day ->
+        val times = mapNotNull { it.timeOn(day) }
+        times.size != times.distinct().size
+    }
+}
+
 internal fun Task.withReminders(rules: List<Reminder>, now: LocalDateTime): Task {
     fun invalid(): Nothing = throw InvalidTask(TaskError.InvalidReminder)
     if (rules.isNotEmpty() && parentId != null) invalid()
     val old = reminders.associateBy { it.id }
-    val slots = mutableSetOf<Pair<LocalDate?, LocalTime>>()
+    if (rules.hasTimeConflict()) invalid()
     for (item in rules) {
-        if (item.id.isBlank() || !slots.add(item.date to item.time) || item.time.second != 0 || item.time.nano != 0) invalid()
+        if (item.id.isBlank() || item.time.second != 0 || item.time.nano != 0) invalid()
         val prior = old[item.id]
         if (item.date != null) {
             if (repeatSchedule != null || item.overrides.isNotEmpty() ||
@@ -56,10 +64,6 @@ internal fun Task.withReminders(rules: List<Reminder>, now: LocalDateTime): Task
         }
     }
     if (rules.map { it.id }.distinct().size != rules.size) invalid()
-    for (day in rules.flatMap { it.overrides.keys }.distinct()) {
-        val times = rules.mapNotNull { it.timeOn(day) }
-        if (times.distinct().size != times.size) invalid()
-    }
     return copy(reminders = rules.sortedBy { it.id })
 }
 

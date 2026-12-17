@@ -1,6 +1,8 @@
 package com.pace.app.ui
 
 import android.net.Uri
+import com.pace.app.domain.reminderShift
+import com.pace.app.domain.shiftBy
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateOffsetAsState
@@ -180,7 +182,7 @@ internal fun WorkspaceScreen(
     val preference by workbench.preference.collectAsStateWithLifecycle()
     val agentExecutionMode by workbench.agentExecutionMode.collectAsStateWithLifecycle()
     val energy by workbench.energy.collectAsStateWithLifecycle()
-    RefreshDeviceDate(model, deviceTimeChanges)
+    RefreshDeviceDate(model, deviceTimeChanges, state.upcoming.firstOrNull()?.at)
     PaceTheme(theme, onDarkChange) {
         WorkspaceContent(
             state, theme, preference, workbench::setTheme, workbench::savePreference,
@@ -212,7 +214,7 @@ private fun WorkspaceContent(
     changeRepeat: suspend (TaskReference, LocalDate, RepeatAction) -> TaskResult = { _, _, _ -> TaskResult.Saved },
     agent: AgentCoordinator? = null,
     modelSettings: ModelSettingsStore? = null,
-    moveToToday: suspend (TaskReference, LocalDate) -> TaskResult = { _, _ -> TaskResult.Saved },
+    moveToToday: suspend (TaskReference, LocalDate, Boolean) -> TaskResult = { _, _, _ -> TaskResult.Saved },
     agentExecutionMode: AgentExecutionMode = AgentExecutionMode.ConfirmEachTime,
     onAgentExecutionModeChange: (AgentExecutionMode) -> Unit = {},
     applyDetailAction: (suspend (TaskReference, DetailAction, LocalDate, LocalDate?, List<TaskReference>?) -> DetailActionResult)? = null,
@@ -296,8 +298,19 @@ private fun WorkspaceContent(
     val taskAction: (Task, TodayAction) -> Unit = { task, action ->
         writes.submit { changeToday(task.reference, state.date, action) }
     }
+    var moveTarget by remember(state.date) { mutableStateOf<Task?>(null) }
     fun moveTaskToToday(task: Task) {
-        writes.submit { moveToToday(task.reference, state.date) }
+        if (task.reminders.any { it.date != null && it.date.atTime(it.time) > state.workspace.now }) moveTarget = task
+        else writes.submit { moveToToday(task.reference, state.date, false) }
+    }
+    moveTarget?.let { task ->
+        val now = state.workspace.now
+        val shifted = task.reminders.filter { it.date != null && it.date.atTime(it.time) > now }
+            .shiftBy(reminderShift(task, state.date, null), now)
+        ShiftReminderDialog(shifted, { moveTarget = null }) { move ->
+            moveTarget = null
+            writes.submit { moveToToday(task.reference, state.date, move) }
+        }
     }
     fun changeProgress(task: Task, progress: Int) {
         writes.submit {
@@ -646,14 +659,14 @@ internal fun TaskError.message(): String = when (this) {
 }
 
 @Composable
-private fun RefreshDeviceDate(model: TodayViewModel, deviceTimeChanges: StateFlow<Long>) {
+private fun RefreshDeviceDate(model: TodayViewModel, deviceTimeChanges: StateFlow<Long>, next: java.time.LocalDateTime?) {
     val timeChange by deviceTimeChanges.collectAsStateWithLifecycle()
     var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(model) {
         resumed = true
         onPauseOrDispose { resumed = false }
     }
-    LaunchedEffect(model, resumed, timeChange) {
+    LaunchedEffect(model, resumed, timeChange, next) {
         if (resumed) {
             while (true) {
                 delay(model.refreshDate())
