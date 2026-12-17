@@ -505,12 +505,34 @@ class AgentRecoveryTest {
     }
 
     @Test
+    fun directExecutionCreatesTaskAndRemindersTogether() = runBlocking {
+        val agent = newCoordinator()
+        val session = readySession(agent)
+        val day = calendar.today().plusDays(1)
+        withContext(Dispatchers.Main.immediate) { workbench.setAgentExecutionMode(AgentExecutionMode.Direct) }
+        server.enqueue(propose("""[
+            {"type":"createTask","title":"跑步","ref":"run"},
+            {"type":"addReminder","taskId":"run","date":"$day","time":"08:00"},
+            {"type":"addReminder","taskId":"run","date":"$day","time":"12:00"}
+        ]"""))
+        server.enqueue(stream(frame("按你的要求处理。", finished = true) + DONE))
+        withContext(Dispatchers.Main.immediate) { assertTrue(agent.send("创建跑步和两个提醒")) }
+        idle(agent)
+        assertEquals(listOf("08:00", "12:00"), workspace.read(calendar.today()).reminders.upcoming().map { it.at.toLocalTime().toString() })
+        assertTrue(chats.cards(session).first().isEmpty())
+        assertTrue(chats.messages(session).first().last().text.contains("添加提醒"))
+    }
+
+    @Test
     fun directExecutionRollsBackEarlierGroupsWhenRevalidationFails() = runBlocking {
         val agent = newCoordinator()
         val session = readySession(agent)
         createTask("report", "周报")
         withContext(Dispatchers.Main.immediate) { workbench.setAgentExecutionMode(AgentExecutionMode.Direct) }
-        server.enqueue(propose(CREATION_ACTIONS))
+        server.enqueue(propose("""[
+            {"type":"createTask","title":"写报告","ref":"new"},
+            {"type":"addReminder","taskId":"new","date":"${calendar.today()}","time":"18:00"}
+        ]"""))
         server.enqueue(propose("""[{"type":"deleteTask","taskId":"report"}]"""))
         val releaseReply = CountDownLatch(1)
         val reply = frame("按你的要求处理。", finished = true) + DONE
@@ -580,6 +602,7 @@ class AgentRecoveryTest {
         val day = calendar.today()
         val actions = """[
             {"type":"createTask","title":"打卡","rule":{"frequency":"daily"},"ref":"routine"},
+            {"type":"addReminder","taskId":"routine","time":"18:20"},
             {"type":"split","taskId":"routine","steps":[{"title":"运动"},{"title":"学习"}]},
             {"type":"adjustTask","taskId":"routine","arrangements":[{"target":{"date":"$day","scope":"先运动"}}]}
         ]"""
@@ -591,6 +614,7 @@ class AgentRecoveryTest {
 
         val view = workspace.read(day)
         val task = view.tasks.single { it.parentId == null }
+        assertEquals("18:20", task.reminders.single().time.toString())
         val step = view.tasks.single { it.title == "运动" }
         assertEquals(task.id, storage.readSnapshot().arrangements.single().taskId)
         assertEquals("先运动", view.plan.arrangement(task)?.scope)

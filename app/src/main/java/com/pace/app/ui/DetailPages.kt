@@ -117,6 +117,7 @@ import com.pace.app.domain.DetailActionResult
 import com.pace.app.domain.Importance
 import com.pace.app.domain.MaxTaskTitleLength
 import com.pace.app.domain.RepeatEvent
+import com.pace.app.domain.Reminder
 import com.pace.app.domain.reminderShift
 import com.pace.app.domain.shiftBy
 import java.time.LocalDateTime
@@ -329,6 +330,7 @@ internal fun TaskDetailsPage(
     captureDeletion: ((TaskReference) -> TaskDeletionRequest)? = null,
     onAction: (suspend (TaskReference, DetailAction, LocalDate?, List<TaskReference>?) -> DetailActionResult)? = null,
     formWrite: TaskFormWriteViewModel = viewModel(),
+    now: LocalDateTime = LocalDateTime.now(),
 ) {
     var baseFields by rememberSaveable(task?.id, stateSaver = TaskDetailFieldsSaver) { mutableStateOf(task.detailFields()) }
     var name by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
@@ -344,7 +346,7 @@ internal fun TaskDetailsPage(
     var weight by rememberSaveable(task?.id) {
         mutableStateOf(task?.weight?.let { BigDecimal.valueOf(it.toLong(), 2).toPlainString() }.orEmpty())
     }
-    var reminders by rememberSaveable(task?.id) { mutableStateOf(ArrayList(task?.reminders.orEmpty())) }
+    var reminders by rememberSaveable(task?.id) { mutableStateOf<List<Reminder>>(ArrayList(task?.reminders.orEmpty())) }
     var shiftEdit by remember { mutableStateOf<TaskEdit?>(null) }
     var convert by remember { mutableStateOf<(() -> Unit)?>(null) }
     val originalRule = task?.repeatSchedule?.rule
@@ -630,7 +632,7 @@ internal fun TaskDetailsPage(
                             }
                         }
                     }
-                    ReminderEditor(reminders, frequency != null, currentRule(), start?.let(LocalDate::parse)) {
+                    ReminderEditor(reminders, baseFields.reminders, now, frequency != null, currentRule(), start?.let(LocalDate::parse)) {
                         reminders = ArrayList(it)
                     }
                 } else {
@@ -790,7 +792,7 @@ internal fun TaskDetailsPage(
                     )
                     val delta = task?.let { reminderShift(it, edit.expectedStart, edit.expectedEnd) } ?: 0L
                     if (delta != 0L && rule == null && reminders.any {
-                            it in baseFields.reminders && it.date != null && it.date.atTime(it.time) > LocalDateTime.now()
+                            it in baseFields.reminders && it.futureOnce(now)
                         }) shiftEdit = edit
                     else formWrite.save(edit, onSave)
                 }) { Text("保存$kind") }
@@ -808,10 +810,9 @@ internal fun TaskDetailsPage(
     }
     shiftEdit?.let { edit ->
         val delta = reminderShift(requireNotNull(task), edit.expectedStart, edit.expectedEnd)
-        val now = LocalDateTime.now()
-        val shifted = reminders.filter { it in baseFields.reminders && it.date != null && it.date.atTime(it.time) > now }
+        val shifted = reminders.filter { it in baseFields.reminders && it.futureOnce(now) }
             .shiftBy(delta, now)
-        ShiftReminderDialog(shifted, { shiftEdit = null }) { move ->
+        ShiftReminderDialog(shifted, now, { shiftEdit = null }) { move ->
             shiftEdit = null
             val updated = reminders.map { item -> shifted.firstOrNull { it.id == item.id } ?: item }
             formWrite.save(if (move) edit.copy(reminders = updated) else edit, onSave)

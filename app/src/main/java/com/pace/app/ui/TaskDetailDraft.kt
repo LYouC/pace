@@ -128,15 +128,23 @@ internal fun mergeTaskDetail(base: TaskDetailFields, draft: TaskDetailFields, sa
                 if (keepDraft) edited else latest
             }
         }
+        val typeConflict = (draft.schedule.frequency == null) != (saved.schedule.frequency == null) &&
+            (draft.reminders != saved.reminders)
+        val pair = if (typeConflict) {
+            pick("日期、重复规则和提醒", base.schedule to base.reminders,
+                draft.schedule to draft.reminders, saved.schedule to saved.reminders) { (schedule, reminders) ->
+                schedule.label() + " · " + reminders.joinToString("、") { it.label() }.ifEmpty { "无提醒" }
+            }
+        } else null
         return TaskDetailFields(
             pick("名称", base.name, draft.name, saved.name) { it },
             pick("说明", base.description, draft.description, saved.description) { it },
             pick("重要性", base.importance, draft.importance, saved.importance) { it.displayLabel() },
-            pick("日期和重复规则", base.schedule, draft.schedule, saved.schedule, TaskScheduleDraft::label),
+            pair?.first ?: pick("日期和重复规则", base.schedule, draft.schedule, saved.schedule, TaskScheduleDraft::label),
             pick("显示进度", base.showProgress, draft.showProgress, saved.showProgress) { if (it) "开启" else "关闭" },
             pick("步骤权重", base.weight, draft.weight, saved.weight) { it?.let { value -> BigDecimal.valueOf(value.toLong(), 2).toPlainString() } ?: "平均分配" },
             pick("进度", base.progress, draft.progress, saved.progress) { progressLabels[it] },
-            pick("提醒", base.reminders, draft.reminders, saved.reminders) { rules ->
+            pair?.second ?: pick("提醒", base.reminders, draft.reminders, saved.reminders) { rules ->
                 rules.joinToString("、") { it.label() }.ifEmpty { "无" }
             },
         )

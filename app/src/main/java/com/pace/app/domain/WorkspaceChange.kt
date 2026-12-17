@@ -12,7 +12,11 @@ internal fun workspaceFingerprint(snapshot: WorkspaceSnapshot, rootIds: List<Str
     val tasks = snapshot.tasks.filter { tree.root(it).id in rootIds }.sortedBy(Task::id)
     val ids = tasks.mapTo(hashSetOf(), Task::id)
     val state = buildString {
-        tasks.forEach { appendLine(it) }
+        // Keep guards on existing v1 proposals valid until their tasks actually change.
+        tasks.forEach { task ->
+            val record = task.toString()
+            appendLine(if (task.reminders.isEmpty()) record.removeSuffix(", reminders=[])") + ")" else record)
+        }
         snapshot.arrangements.filter { it.taskId in ids }
             .sortedWith(compareBy(Arrangement::taskId, Arrangement::date)).forEach { appendLine(it) }
         snapshot.repeatEvents.filter { it.taskId in ids }
@@ -45,6 +49,18 @@ internal fun describeWorkspaceChanges(before: WorkspaceSnapshot, after: Workspac
         val oldEvents = beforeEvents[id].orEmpty().associateBy { it.due }
         val newEvents = afterEvents[id].orEmpty().associateBy { it.due }
         val lines = buildList {
+            val prior = old?.reminders.orEmpty().associateBy { it.id }
+            val current = new?.reminders.orEmpty().associateBy { it.id }
+            for (key in prior.keys + current.keys) {
+                val from = prior[key]
+                val to = current[key]
+                if (from == to) continue
+                add(when {
+                    from == null -> "添加提醒 ${requireNotNull(to).label()}"
+                    to == null -> "取消提醒 ${from.label()}"
+                    else -> "提醒 ${from.label()} → ${to.label()}"
+                })
+            }
             if (new == null) {
                 add(if (task.id == root.id) "删除任务" else "删除步骤 ${task.title}")
                 if (oldArrangements.isNotEmpty()) add(prefix + "移除 ${oldArrangements.size} 条安排")

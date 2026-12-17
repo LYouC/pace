@@ -24,3 +24,9 @@
 创建和编辑可指定重要性及「显示进度」。编辑时省略字段沿用原值，`importance: null` 清除重要性。无步骤的顶层任务用 `showProgress` 控制进度条，开关保留进度值。任务查询返回开关，调整卡分别展示两个字段的变动。
 
 验证入口见 [app/README.md](../../../../../../../README.md)。
+
+## 任务提醒
+
+`listReminders` 按本地日期范围查询，最多 366 天，按 taskId、upcoming 或 past 过滤，每页 30 条。历史依据预定时间。用 `getTask` 读取顶层任务有效设置、提醒 ID 和单轮例外。
+
+`proposeChange` 接受 addReminder、updateReminder、removeReminder。时间使用 HH:mm，普通提醒指定 date，重复提醒跟随应做日，可用 dueDate 单独调整或取消。adjustTask 移动预计日期且有未来提醒时须传 shiftReminders。预演及确认共用领域校验，改动进入同一张任务卡。提示词带有通知权限状态。设备权限只能由用户开启。

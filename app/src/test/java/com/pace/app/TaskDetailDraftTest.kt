@@ -17,6 +17,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskDetailDraftTest {
+    @Test fun convertingToRepeatCannotSilentlyDropConcurrentReminder() {
+        val base = TaskDetailFields(name = "报告")
+        val draft = base.copy(schedule = TaskScheduleDraft(RepeatFrequency.Daily))
+        val saved = base.copy(reminders = listOf(com.pace.app.domain.Reminder("a", LocalDate.of(2026, 12, 19), java.time.LocalTime.NOON)))
+        val merge = mergeTaskDetail(base, draft, saved)
+        assertTrue(merge.conflicts.single().name.contains("提醒"))
+        assertEquals(saved, merge.useSaved)
+        assertEquals(draft, merge.keepDraft)
+    }
+
     @Test fun remindersMergeWithTitleAndExposeConflictingTimes() {
         val base = TaskDetailFields(name = "报告")
         val rule = com.pace.app.domain.Reminder("r", null, java.time.LocalTime.NOON)

@@ -331,6 +331,65 @@ class AgentProtocolTest {
     }
 
     @Test
+    fun reminderToolReadsExceptionsAndConfirmsOnlyValidFutureChanges() = runBlocking {
+        val original = task.copy(reminders = listOf(com.pace.app.domain.Reminder("r", date, java.time.LocalTime.NOON)))
+        val data = snapshot.copy(tasks = listOf(original))
+        var time = date.atTime(9, 0)
+        val storage = InMemoryWorkspace(data)
+        val workspace = com.pace.app.domain.Workspace(storage, { date }) { time }
+        withHttps { server, runner, credentials ->
+            val context = AgentContext(workspace.read(date), time.atZone(ZoneId.of("UTC")), null, null, "", notificationsAllowed = false)
+            server.enqueue(toolReply("""{"from":"$date","to":"$date","status":"upcoming"}""", "listReminders"))
+            server.enqueue(toolReply("""{"taskId":"report"}""", "getTask"))
+            server.enqueue(toolReply("""{"actions":[
+                {"type":"updateReminder","taskId":"report","reminderId":"r","time":"10:00"},
+                {"type":"addReminder","taskId":"report","date":"$date","time":"15:00"}
+            ],"reason":"改时"}"""))
+            server.enqueue(finalReply())
+            val proposed = respond(runner, credentials, context, "把报告提醒改到十点，再加下午三点").proposals.single()
+            assertTrue(proposed.tasks.single().changes.contains("10:00"))
+            assertTrue(server.takeRequest().body!!.utf8().contains("设备任务通知未开启"))
+            val item = latestToolReceipt(server).getValue("reminders").jsonArray.single().jsonObject
+            assertEquals("12:00", item.getValue("time").jsonPrimitive.content)
+            val details = latestToolReceipt(server).getValue("task").jsonObject
+            assertEquals("r", details.getValue("reminders").jsonArray.single().jsonObject.getValue("reminderId").jsonPrimitive.content)
+            assertEquals(data, storage.readSnapshot())
+            time = date.atTime(10, 1)
+            assertEquals(TaskResult.Failed(TaskError.InvalidReminder), workspace.confirm(proposed.guard, proposed.tasks) { draft, today ->
+                AgentCommands.apply(draft, proposed.actions, date, today, proposed.version.id)
+            })
+            assertEquals(data, storage.readSnapshot())
+        }
+    }
+
+    @Test fun upgradeKeepsUnchangedTaskGuardAndInvalidatesAfterAddingReminder() {
+        val v1 = "Task(id=report, title=报告, parentId=null, description=, importance=null, expectedStart=2026-12-03, " +
+            "expectedEnd=2026-12-05, progress=0, version=0, showProgress=false, weight=null, repeatSchedule=null)\n"
+        val guard = java.security.MessageDigest.getInstance("SHA-256").digest(v1.encodeToByteArray())
+            .joinToString("") { "%02x".format(it) }
+        fun fingerprint(value: Task) = com.pace.app.domain.workspaceFingerprint(WorkspaceSnapshot(listOf(value)), listOf(value.id))
+        assertEquals(guard, fingerprint(task))
+        assertFalse(guard == fingerprint(task.copy(reminders = listOf(
+            com.pace.app.domain.Reminder("r", date, java.time.LocalTime.NOON)))))
+    }
+
+    @Test fun singleDayReminderChangesAndTypeValidation() {
+        val source = task.copy(repeatSchedule = RepeatSchedule(RepeatRule(RepeatFrequency.Daily), date),
+            reminders = listOf(com.pace.app.domain.Reminder("r", null, java.time.LocalTime.NOON)))
+        val draft = WorkspaceDraft(WorkspaceSnapshot(listOf(source)), date.atTime(9, 0))
+        fun apply(actions: String) = AgentCommands.apply(draft, AgentCommands.decodeActions(actions), date, date)
+        val result = apply("""[
+            {"type":"removeReminder","taskId":"report","reminderId":"r","dueDate":"$date"},
+            {"type":"updateReminder","taskId":"report","reminderId":"r","dueDate":"${date.plusDays(1)}","time":"13:00"}
+        ]""").task("report")!!.reminders.single()
+        assertEquals(null, result.timeOn(date))
+        assertEquals("13:00", result.timeOn(date.plusDays(1)).toString())
+        assertEquals("12:00", result.timeOn(date.plusDays(2)).toString())
+        assertThrows(ModelFailure::class.java) { apply("""[{"type":"addReminder","taskId":"report","time":"25:00"}]""") }
+        assertThrows(ModelFailure::class.java) { apply("""[{"type":"removeReminder","taskId":"report","reminderId":"r","dueDate":null}]""") }
+    }
+
+    @Test
     fun taskImportanceAndProgressVisibilityUseTheSamePreviewAndConfirmation() = runBlocking {
         withHttps { server, runner, credentials ->
             val original = snapshot.copy(tasks = listOf(task.copy(progress = 2)))
@@ -392,7 +451,7 @@ class AgentProtocolTest {
             val functions = request.getValue("tools").jsonArray
                 .map { it.jsonObject.getValue("function").jsonObject }
                 .associateBy { it.getValue("name").jsonPrimitive.content }
-            val documentedTools = setOf("getTask", "listArrangements", "readConversation", "calculateCapacity", "proposeChange")
+            val documentedTools = setOf("getTask", "listReminders", "listArrangements", "readConversation", "calculateCapacity", "proposeChange")
             assertEquals(documentedTools + "findTasks", functions.keys)
             for (name in documentedTools) {
                 val function = functions.getValue(name)

@@ -16,6 +16,12 @@ private val instructions = """
     - 以本轮设备本地时间解释「今天」「明天」等相对日期。预计起止日描述一次性顶层任务的预期周期；执行安排指定某天推进什么；应做日标识重复轮次；实际完成日来自完成记录。
     - 执行安排和重复规则归顶层任务。只安排其中一步时，把该步骤写入父任务的执行范围。步骤可单独勾选或撤销；勾完所有步骤后，父任务仍需单独确认完成。重复任务的步骤使用父任务对应轮次的应做日；旧轮仅在业务状态允许时逐项补勾。
 
+    # 任务提醒
+    - 用户明确要求提醒时，先确定顶层任务与具体时间，支持多个提醒。用 listReminders 查询计划和历史，用 getTask 核对设置。在 proposeChange 中使用 addReminder、updateReminder、removeReminder。
+    - 提醒独立于预计日期和今日安排。重复任务默认每个应做日生效，单次调整用 dueDate。改期时确认是否同步移动未来提醒；改变任务类型会清除原设置，先说明影响。任务完成后停止本次剩余提醒，撤销只恢复未来提醒。
+    - 通知由设备普通定时触发，可能延迟。已到点不代表手机收到通知。通知关闭时仍能保存设置，说明需要手动开启通知，不承诺准时送达。
+    - 例如「明早九点提醒我写报告」，先定位任务，若为一次性任务，传明天的本地日期和 09:00。提醒时间不清楚时先询问。
+
     # 提案与回复
     工作区改动通过 proposeChange 预演。将同一顶层任务的改动合成一个终态，需要一起执行的改动放在同一组，彼此独立的改动可分别提交。修订本轮允许修订的组时，先用 getTask 读取组、版本和原动作，再提交整组修订。
     用户说「把周报设为常规，开启进度条」时，定位任务并在同一个 adjustTask 的 patch 中传 importance: "Normal" 和 showProgress: true。
@@ -34,6 +40,7 @@ internal fun systemPrompt(
 ): String =
     listOfNotNull(
         instructions,
+        "设备任务通知" + if (context.notificationsAllowed) "已开启" else "未开启，保存提醒后请提示用户开启通知",
         when (executionMode) {
             AgentExecutionMode.ConfirmEachTime ->
                 "# 本轮执行方式：每次确认\n用户明确指示的改动也需要确认。根据 pending_confirmation 回执告知用户方案待确认。允许通过组 ID 和版本修订已有待确认方案。"

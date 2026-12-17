@@ -38,6 +38,15 @@ internal fun WorkspaceAgentTools.registry() = ToolRegistry {
         """.trimIndent(),
         ::getTask,
     ))
+    tool(workspaceTool<ListReminders>(
+        "listReminders",
+        """
+        查询含首尾的本地日期范围内的提醒，最长 366 天。可按顶层任务及状态过滤。
+        返回 reminders，每条有 taskId、title、reminderId、date、time 和 status。每页 30 条，续页沿用条件并传 nextOffset。
+        示例：{"from":"2026-12-17","to":"2026-12-18","status":"upcoming"}。
+        """.trimIndent(),
+        ::listReminders,
+    ))
     tool(workspaceTool<ListArrangements>(
         "listArrangements",
         """
@@ -117,6 +126,10 @@ private val proposalDescription =
     每项 action 都需要 type。已有任务使用查询返回的 taskId。同组内可用较早动作的 ref 引用新建的任务或步骤；ref 由模型起名，须唯一且不得与现有任务 ID 冲突。日期用本地 YYYY-MM-DD。
     - createTask：必填 title。可带 patch（description、startDate、expectedDate、importance、showProgress）、rule、ref。创建的是顶层任务。importance 默认未设置，showProgress 默认关闭。
     - adjustTask：必填 taskId。可带 patch（title、description、startDate、expectedDate、importance、showProgress）和 arrangements。patch 省略的字段保持原值；description 可用空字符串清空。startDate、expectedDate 是一次性顶层任务的预计起止日，可用 null 清除。执行安排使用 arrangements。
+    - addReminder：顶层 taskId、time（本地 HH:mm）。一次性必填 date，重复任务不传 date，每个应做日提醒。支持多个时间。
+    - updateReminder：taskId、reminderId、time，一次性可改 date。removeReminder：taskId、reminderId。重复任务两种动作默认作用所有后续，仅改或取消一次加 dueDate。
+    - 从 getTask 的 task.reminders 获取 reminderId、date、time 和 overrides（单日改时，null 表示该次取消）。预计日期移动且有未来提醒时，adjustTask 必须在 patch 外传 shiftReminders 布尔值。
+    - 示例：{"type":"addReminder","taskId":"report","date":"2026-12-18","time":"09:30"}。
     - importance 可用 Critical（关键）、High（优先）、Normal（常规）、Optional（可选）或 null（清除）。showProgress 用 true 开启、false 关闭，只适用于无步骤的顶层任务，开关不改变进度值。带步骤的任务自动显示汇总进度。
     - arrangements 的每项必填 target。为一次性顶层任务添加安排时，省略 fromDate 并传 target:{date,scope}（scope 可选）；移动或修改已有安排时，fromDate 用原安排日期；取消时传原 fromDate 和 target:null。安排用顶层任务 ID，scope 可写这次要推进的步骤。重复任务只支持修改当前可安排的当天条目；跳过轮次用 skipOccurrence。
     - split：必填顶层 taskId 和非空 steps。追加一级步骤；每项必填 title，可带 description、ref。
@@ -171,6 +184,15 @@ internal enum class TaskSearchStatus {
 @Serializable
 internal data class GetTask(
     @property:LLMDescription("要读取的顶层任务或步骤 ID，可从 findTasks 或已有上下文取得。") val taskId: String,
+)
+
+@Serializable
+internal data class ListReminders(
+    @property:LLMDescription("起始日期 YYYY-MM-DD。") val from: String,
+    @property:LLMDescription("结束日期 YYYY-MM-DD。") val to: String,
+    @property:LLMDescription("可选顶层任务 ID。") val taskId: String? = null,
+    @property:LLMDescription("upcoming 表示未来，past 表示已到点，省略查全部。") val status: String? = null,
+    @property:LLMDescription("续页传 nextOffset。") val offset: Int = 0,
 )
 
 @Serializable

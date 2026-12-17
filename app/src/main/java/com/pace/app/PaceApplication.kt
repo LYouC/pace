@@ -53,6 +53,7 @@ class PaceApplication : Application() {
             modelSettings, BuildConfig.DEBUG,
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             captureModelRequests = BuildConfig.DEBUG,
+            notificationsAllowed = { notificationsAllowed() },
         )
     }
     internal val modelSettings by lazy { ModelSettingsStore(getSharedPreferences("models", MODE_PRIVATE)) }

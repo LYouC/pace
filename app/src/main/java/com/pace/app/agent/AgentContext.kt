@@ -24,6 +24,7 @@ internal class AgentContext(
     private val energy: ReportedEnergy?,
     private val preference: String,
     private val query: String = "",
+    val notificationsAllowed: Boolean = true,
 ) {
     val date = now.toLocalDate()
     private val displayed = workspace.tasks

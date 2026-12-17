@@ -300,14 +300,14 @@ private fun WorkspaceContent(
     }
     var moveTarget by remember(state.date) { mutableStateOf<Task?>(null) }
     fun moveTaskToToday(task: Task) {
-        if (task.reminders.any { it.date != null && it.date.atTime(it.time) > state.workspace.now }) moveTarget = task
+        if (task.reminders.any { it.futureOnce(state.workspace.now) }) moveTarget = task
         else writes.submit { moveToToday(task.reference, state.date, false) }
     }
     moveTarget?.let { task ->
         val now = state.workspace.now
-        val shifted = task.reminders.filter { it.date != null && it.date.atTime(it.time) > now }
+        val shifted = task.reminders.filter { it.futureOnce(now) }
             .shiftBy(reminderShift(task, state.date, null), now)
-        ShiftReminderDialog(shifted, { moveTarget = null }) { move ->
+        ShiftReminderDialog(shifted, now, { moveTarget = null }) { move ->
             moveTarget = null
             writes.submit { moveToToday(task.reference, state.date, move) }
         }
@@ -446,7 +446,7 @@ private fun WorkspaceContent(
                             if (nav.currentBackStackEntry == destination) back()
                         }
                         TaskDetailsPage(
-                            null, emptyList(), returnFromNewTask, openTask, editTask, today = state.date,
+                            null, emptyList(), returnFromNewTask, openTask, editTask, today = state.date, now = state.workspace.now,
                             modifier = Modifier.consumeWindowInsets(padding),
                         )
                     }
@@ -488,7 +488,7 @@ private fun WorkspaceContent(
                                 if (!draft.contains(TaskDraftVersion)) draft[TaskDraftVersion] = task.version
                             }
                             TaskDetailsPage(
-                                task, tree.directSteps(task), returnFromDetails, openTask, editTask, state.date,
+                                task, tree.directSteps(task), returnFromDetails, openTask, editTask, state.date, now = state.workspace.now,
                                 modifier = Modifier.consumeWindowInsets(padding),
                                 currentPercent = tree.percent(task),
                                 locked = tree.hasCompletedAncestor(task),

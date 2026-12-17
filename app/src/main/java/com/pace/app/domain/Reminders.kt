@@ -12,6 +12,7 @@ internal data class Reminder(
     val time: LocalTime,
     val overrides: Map<LocalDate, LocalTime?> = emptyMap(),
 ) : java.io.Serializable {
+    fun futureOnce(now: LocalDateTime) = date != null && date.atTime(time) > now
     fun timeOn(day: LocalDate) = overrides.getOrDefault(day, time)
     fun onDay(day: LocalDate, value: LocalTime?) = copy(
         overrides = if (value == time) overrides - day else (overrides + (day to value)).toSortedMap(),
@@ -30,13 +31,13 @@ internal fun reminderShift(old: Task, start: LocalDate?, end: LocalDate?): Long 
 }
 
 internal fun List<Reminder>.shiftBy(days: Long, now: LocalDateTime) = map {
-    if (it.date != null && it.date.atTime(it.time) > now) it.copy(date = it.date.plusDays(days)) else it
+    if (it.futureOnce(now)) it.copy(date = it.date?.plusDays(days)) else it
 }
 
-internal fun List<Reminder>.hasTimeConflict(): Boolean {
+internal fun List<Reminder>.hasTimeConflict(now: LocalDateTime): Boolean {
     if (distinctBy { it.date to it.time }.size != size) return true
     return flatMap { it.overrides.keys }.distinct().any { day ->
-        val times = mapNotNull { it.timeOn(day) }
+        val times = mapNotNull { it.timeOn(day) }.filter { day.atTime(it) > now }
         times.size != times.distinct().size
     }
 }
@@ -45,7 +46,7 @@ internal fun Task.withReminders(rules: List<Reminder>, now: LocalDateTime): Task
     fun invalid(): Nothing = throw InvalidTask(TaskError.InvalidReminder)
     if (rules.isNotEmpty() && parentId != null) invalid()
     val old = reminders.associateBy { it.id }
-    if (rules.hasTimeConflict()) invalid()
+    if (rules.hasTimeConflict(now)) invalid()
     for (item in rules) {
         if (item.id.isBlank() || item.time.second != 0 || item.time.nano != 0) invalid()
         val prior = old[item.id]
@@ -58,7 +59,7 @@ internal fun Task.withReminders(rules: List<Reminder>, now: LocalDateTime): Task
                 if (day < schedule.since || !schedule.rule.matches(day)) invalid()
                 if (time != null && (time.nano != 0 || time.second != 0)) invalid()
                 if (prior == null || !prior.overrides.containsKey(day) || prior.timeOn(day) != time) {
-                    if (day.atTime(time ?: item.time) <= now) invalid()
+                    if (day.atTime(time ?: prior?.timeOn(day) ?: item.time) <= now) invalid()
                 }
             }
         }
@@ -95,9 +96,10 @@ internal class ReminderPlan(private val snapshot: WorkspaceSnapshot, val now: Lo
         return occurrences(task, rule, item.at.minusNanos(1)).firstOrNull() == item
     }
 
-    fun upcoming(until: LocalDate? = null): List<ReminderOccurrence> = snapshot.tasks.flatMap { task ->
+    fun upcoming(until: LocalDate? = null, from: LocalDate = now.toLocalDate()): List<ReminderOccurrence> = snapshot.tasks.flatMap { task ->
         task.reminders.flatMap { rule ->
-            val next = occurrences(task, rule, maxOf(snapshot.checked[rule.id] ?: now, now))
+            val after = if (from > now.toLocalDate()) from.atStartOfDay().minusNanos(1) else now
+            val next = occurrences(task, rule, maxOf(snapshot.checked[rule.id] ?: now, after))
             if (until == null) next.take(1).toList() else next.takeWhile { it.at.toLocalDate() <= until }.toList()
         }
     }.sortedBy { it.at }

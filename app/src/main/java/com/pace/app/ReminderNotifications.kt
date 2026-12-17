@@ -52,7 +52,7 @@ internal class ReminderNotifications(private val app: PaceApplication) {
         val view = app.workspace.read(moment.toLocalDate())
         if (fired != null) {
             registered.remove(fired)
-            if (fired.at <= view.now && view.reminders.allows(fired)) {
+            if (fired.at <= view.now && fired in view.reminderHistory && view.reminders.allows(fired)) {
                 view.tree[fired.taskId]?.let { post(fired, it.title) }
             }
         }

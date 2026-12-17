@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.core.content.edit
 import com.pace.app.notificationsAllowed
 
 @Composable
@@ -25,7 +26,7 @@ internal fun rememberNotificationRequest(): () -> Unit {
     return {
         val prefs = context.getSharedPreferences("workbench", Context.MODE_PRIVATE)
         if (!context.notificationsAllowed() && !prefs.getBoolean("askedForNotifications", false)) {
-            prefs.edit().putBoolean("askedForNotifications", true).apply()
+            prefs.edit { putBoolean("askedForNotifications", true) }
             launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }

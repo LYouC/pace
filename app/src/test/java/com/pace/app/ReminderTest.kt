@@ -65,6 +65,16 @@ class ReminderTest {
         assertThrows(InvalidTask::class.java) { task.copy(parentId = "x").withReminders(listOf(early), start) }
     }
 
+    @Test fun expiredExceptionsNeverBlockFutureRulesAndChangedTimeCanBeCancelled() {
+        val changed = daily.reminders.single().onDay(day, late.time)
+        val current = daily.copy(reminders = listOf(changed))
+        val cancelled = current.withReminders(listOf(changed.onDay(day, null)), day.atTime(10, 0))
+        assertNull(cancelled.reminders.single().timeOn(day))
+        val tomorrow = start.plusDays(1)
+        assertEquals(2, current.withReminders(listOf(changed, late.copy(date = null)), tomorrow).reminders.size)
+        assertThrows(InvalidTask::class.java) { current.withReminders(listOf(changed, late.copy(date = null)), start) }
+    }
+
     @Test fun shiftsOnlyFutureAndStopsSchedule() {
         val at = day.atTime(12, 0)
         assertEquals(listOf(day, day.plusDays(2)), task.reminders.shiftBy(2, at).map { it.date })

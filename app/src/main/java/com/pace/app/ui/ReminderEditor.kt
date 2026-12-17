@@ -23,11 +23,11 @@ import java.util.UUID
 
 @Composable
 internal fun ReminderEditor(
-    rules: List<Reminder>, repeating: Boolean, schedule: RepeatRule?, initial: LocalDate?,
+    rules: List<Reminder>, original: List<Reminder>, now: LocalDateTime,
+    repeating: Boolean, schedule: RepeatRule?, initial: LocalDate?,
     onChange: (List<Reminder>) -> Unit,
 ) {
     val context = LocalContext.current
-    val now = LocalDateTime.now()
     var scope by remember { mutableStateOf<Pair<Reminder, Boolean>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     fun chooseDay(day: LocalDate, onPick: (LocalDate) -> Unit) {
@@ -37,7 +37,7 @@ internal fun ReminderEditor(
     }
     fun replace(old: Reminder?, new: Reminder?) {
         val changed = rules.filterNot { it.id == old?.id } + listOfNotNull(new)
-        if (changed.hasTimeConflict()) {
+        if (changed.hasTimeConflict(now)) {
             error = "这个时间已经有提醒了"
             return
         }
@@ -49,7 +49,7 @@ internal fun ReminderEditor(
             ?: old?.time ?: now.plusHours(1).toLocalTime()
         TimePickerDialog(context, { _, hour, minute ->
             val selected = LocalTime.of(hour, minute)
-            if (day != null && day.atTime(selected) <= LocalDateTime.now()) {
+            if (day != null && day.atTime(selected) <= now) {
                 error = "请选择未来的提醒时间"
             } else {
                 val new = when {
@@ -76,7 +76,7 @@ internal fun ReminderEditor(
         Text("提醒", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text("添加提醒", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
-    val visible = rules.filter { it.date == null || it.date.atTime(it.time) > now }
+    val visible = rules.filter { it.date == null || it.futureOnce(now) || it !in original }
         .sortedWith(compareBy(Reminder::date, Reminder::time))
     for (rule in visible) {
         val label = rule.copy(overrides = rule.overrides.filterKeys { it >= now.toLocalDate() }).label()
@@ -122,9 +122,9 @@ internal fun ReminderEditor(
 
 @Composable
 internal fun ShiftReminderDialog(
-    shifted: List<Reminder>, onDismiss: () -> Unit, onChoose: (Boolean) -> Unit,
+    shifted: List<Reminder>, now: LocalDateTime, onDismiss: () -> Unit, onChoose: (Boolean) -> Unit,
 ) {
-    val valid = shifted.all { it.date != null && it.date.atTime(it.time) > LocalDateTime.now() }
+    val valid = shifted.all { it.futureOnce(now) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("同步移动提醒？") },

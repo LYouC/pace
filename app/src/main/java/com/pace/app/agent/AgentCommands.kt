@@ -9,6 +9,10 @@ import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
+import com.pace.app.domain.Reminder
+import com.pace.app.domain.reminderShift
+import com.pace.app.domain.shiftBy
+import java.time.LocalTime
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.UUID
@@ -98,6 +102,8 @@ internal object AgentCommands {
             val root = current.root(task)
             val repeated = root.repeatSchedule != null
             current = when (type) {
+                "addReminder", "updateReminder", "removeReminder" ->
+                    changeReminder(current, task, action, type, currentDate, "$seed/reminder/$index")
                 "adjustTask" -> adjust(current, task, action, currentDate, repeated)
                 "split" -> {
                     val stepSeed = "$seed/split/$index"
@@ -157,10 +163,46 @@ internal object AgentCommands {
         return current
     }
 
+    private fun changeReminder(
+        draft: WorkspaceDraft, task: Task, action: JsonObject, type: String, today: LocalDate, seed: String,
+    ): WorkspaceDraft {
+        if (task.parentId != null) throw ModelFailure("提醒只能设置在顶层任务上")
+        val adding = type == "addReminder"
+        val removing = type == "removeReminder"
+        when {
+            adding -> action.allowed("type", "taskId", "date", "time")
+            removing -> action.allowed("type", "taskId", "reminderId", "dueDate")
+            else -> action.allowed("type", "taskId", "reminderId", "date", "time", "dueDate")
+        }
+        val previous = if (adding) null else {
+            val id = action.required("reminderId")
+            task.reminders.singleOrNull { it.id == id } ?: throw ModelFailure("找不到该提醒，请用 getTask 核对")
+        }
+        val single = if ("dueDate" in action) action.day("dueDate") ?: throw ModelFailure("请指定应做日") else null
+        if (single != null && task.repeatSchedule == null) throw ModelFailure("仅重复提醒可以指定应做日")
+        if (task.repeatSchedule != null && "date" in action) throw ModelFailure("重复提醒沿用应做日，单轮调整用 dueDate")
+        val time = if (removing) null else {
+            val value = action.required("time")
+            if (!value.matches(Regex("[0-9]{2}:[0-9]{2}"))) throw ModelFailure("时间格式为 HH:mm")
+            try { LocalTime.parse(value) } catch (_: java.time.DateTimeException) { throw ModelFailure("时间无效") }
+        }
+        val next = when {
+            single != null -> requireNotNull(previous).onDay(single, time)
+            removing -> null
+            else -> {
+                val day = if (task.repeatSchedule != null) null else
+                    action.day("date") ?: previous?.date ?: throw ModelFailure("请指定提醒日期")
+                previous?.copy(date = day, time = requireNotNull(time)) ?: Reminder(stableId(seed), day, requireNotNull(time))
+            }
+        }
+        val rules = task.reminders.filterNot { it.id == previous?.id } + listOfNotNull(next)
+        return draft.edit(task.edit().copy(reminders = rules), today)
+    }
+
     private fun adjust(
         snapshot: WorkspaceDraft, task: Task, action: JsonObject, today: LocalDate, repeated: Boolean,
     ): WorkspaceDraft {
-        action.allowed("type", "taskId", "patch", "arrangements")
+        action.allowed("type", "taskId", "patch", "arrangements", "shiftReminders")
         val patch = action.obj("patch")
         patch?.allowed("title", "description", "startDate", "expectedDate", "importance", "showProgress")
         validateExpectedDates(patch, task.parentId == null && !repeated)
@@ -181,7 +223,13 @@ internal object AgentCommands {
         val changed = if (updated != null && (updated.title != task.title || updated.description != task.description ||
                     updated.expectedStart != task.expectedStart || updated.expectedEnd != task.expectedEnd ||
                     updated.importance != task.importance || updated.showProgress != task.showProgress)) {
-            snapshot.edit(updated, today)
+            val shift = reminderShift(task, updated.expectedStart, updated.expectedEnd)
+            val hasFuture = task.reminders.any { it.futureOnce(snapshot.now) }
+            if (shift != 0L && hasFuture && "shiftReminders" !in action) {
+                throw ModelFailure("有未来提醒，需明确 shiftReminders 是否同步移动")
+            }
+            val move = "shiftReminders" in action && action.bool("shiftReminders")
+            snapshot.edit(if (move) updated.copy(reminders = task.reminders.shiftBy(shift, snapshot.now)) else updated, today)
         } else snapshot
         return action.array("arrangements").fold(changed) { current, edit ->
             edit.allowed("fromDate", "target")

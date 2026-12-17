@@ -144,6 +144,33 @@ internal class WorkspaceAgentTools(
         }
     }
 
+    fun listReminders(args: ListReminders): JsonObject {
+        val from = parseDate(args.from, "起始日期")
+        val to = parseDate(args.to, "结束日期")
+        if (to.toEpochDay() - from.toEpochDay() !in 0L..365L || args.offset < 0) {
+            throw ModelFailure("请核对查询范围，最长 366 天，翻页位置不能为负")
+        }
+        if (args.status !in listOf(null, "past", "upcoming")) throw ModelFailure("状态应为 past 或 upcoming")
+        val upcoming = if (args.status == "past") emptyList() else workspace.reminders.upcoming(to, from)
+        val past = if (args.status == "upcoming") emptyList() else workspace.reminderHistory
+        val matches = (upcoming + past).filter { item ->
+            item.at.toLocalDate() in from..to && (args.taskId == null || args.taskId == item.taskId)
+        }
+        return buildJsonObject {
+            put("reminders", JsonArray(matches.drop(args.offset).take(30).map { item ->
+                buildJsonObject {
+                    put("taskId", item.taskId)
+                    put("title", tree[item.taskId]?.title)
+                    put("reminderId", item.reminderId)
+                    put("date", item.at.toLocalDate().toString())
+                    put("time", item.at.toLocalTime().toString())
+                    put("status", if (item.at <= workspace.now) "past" else "upcoming")
+                }
+            }))
+            if (args.offset < matches.size - 30) put("nextOffset", args.offset + 30)
+        }
+    }
+
     fun listArrangements(args: ListArrangements): JsonObject {
         val from = parseDate(args.from, "起始日期")
         val to = parseDate(args.to, "结束日期")
@@ -311,6 +338,18 @@ internal class WorkspaceAgentTools(
         put("description", task.description)
         put("importance", task.importance?.name)
         put("showProgress", task.showProgress)
+        if (task.parentId == null) put("reminders", JsonArray(task.reminders.filter {
+            it.date == null || it.futureOnce(workspace.now)
+        }.map { rule ->
+            buildJsonObject {
+                put("reminderId", rule.id)
+                put("date", rule.date?.toString())
+                put("time", rule.time.toString())
+                put("overrides", buildJsonObject {
+                    rule.overrides.filterKeys { it >= workspace.date }.forEach { (day, time) -> put(day.toString(), time?.toString()) }
+                })
+            }
+        }))
         put("startDate", task.expectedStart?.toString())
         put("expectedDate", task.expectedEnd?.toString())
         put("done", task.done)

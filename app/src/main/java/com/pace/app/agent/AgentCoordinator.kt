@@ -48,6 +48,7 @@ internal class AgentCoordinator(
     private val scope: CoroutineScope,
     private val tools: AgentRuntime = AgentRuntime(),
     private val captureModelRequests: Boolean = false,
+    private val notificationsAllowed: () -> Boolean = { true },
 ) {
     val modelConfiguration = modelSettings.settings
     private val active = MutableStateFlow<String?>(null)
@@ -149,7 +150,7 @@ internal class AgentCoordinator(
 
     private suspend fun context(focusedId: String?, query: String = ""): AgentContext {
         val now = calendar.now()
-        return AgentContext(workspace.read(now.toLocalDate()), now, focusedId, workbench.energy.value, workbench.preference.value, query)
+        return AgentContext(workspace.read(now.toLocalDate()), now, focusedId, workbench.energy.value, workbench.preference.value, query, notificationsAllowed())
     }
 
     suspend fun previewContext(sessionId: String, input: String): List<String>? {
