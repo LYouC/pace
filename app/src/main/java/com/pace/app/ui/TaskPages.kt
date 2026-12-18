@@ -430,6 +430,8 @@ private enum class TypeFilter(val title: String) {
     All("全部类型"), Once("一次性"), Repeat("重复"),
 }
 
+internal fun List<Task>.topLevelTaskCount(): Int = count { it.parentId == null }
+
 @Composable
 internal fun TaskListPage(
     state: TodayUiState,
@@ -522,7 +524,8 @@ internal fun TaskListPage(
         reminderItems(reminders, state, onOpen)
         item(key = "tasks-heading") {
             TaskSectionHeading(
-                "任务", visible.size, management = management,
+                "任务", visible.topLevelTaskCount(), management = management,
+                hasManageableItems = visible.isNotEmpty(),
                 onNew = onNew.takeIf { state.loaded && !state.loadFailed },
             )
         }
@@ -639,6 +642,7 @@ internal fun TaskSectionHeading(
     count: Int,
     modifier: Modifier = Modifier,
     management: TaskManagement? = null,
+    hasManageableItems: Boolean = count > 0,
     onNew: (() -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -654,7 +658,7 @@ internal fun TaskSectionHeading(
             }
             trailing?.invoke(this)
         }
-        if (management != null && (count > 0 || management.active)) {
+        if (management != null && (hasManageableItems || management.active)) {
             TextButton(onClick = { if (management.active) management.clear() else management.active = true }) {
                 Text(if (management.active) "退出管理" else "管理")
             }

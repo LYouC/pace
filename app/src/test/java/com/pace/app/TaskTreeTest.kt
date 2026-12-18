@@ -8,6 +8,7 @@ import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TaskTree
 import com.pace.app.ui.parseStepWeight
+import com.pace.app.ui.topLevelTaskCount
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +17,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskTreeTest {
+    @Test
+    fun taskHeadingCountsOnlyVisibleTopLevelTasks() {
+        val parent = Task("parent", "日常计划")
+        val steps = List(4) { Task("step$it", "步骤$it", parentId = parent.id) }
+        val tasks = TaskTree(listOf(parent, Task("other", "练习")) + steps).orderedTasks()
+
+        assertEquals(2, tasks.topLevelTaskCount())
+        assertEquals(1, listOf(parent, steps.first()).topLevelTaskCount())
+        assertEquals(0, steps.topLevelTaskCount())
+    }
+
     @Test
     fun stepWeightInputConvertsExactHundredths() {
         assertEquals(15, parseStepWeight("0.15"))
