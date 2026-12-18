@@ -287,7 +287,7 @@ private open class PaceOpenAiClient(
     override fun decodeStreamingResponse(data: String): OpenAIChatCompletionStreamResponse {
         val response = super.decodeStreamingResponse(data)
         response.usage?.completionTokensDetails?.reasoningTokens?.let { onReasoningTokens?.invoke(it) }
-        // Koog 1.0 does not expose the reasoning deltas of compatible Chat Completions APIs.
+        // Read reasoning deltas directly because Koog omits them from Chat Completions stream frames.
         if (response.choices.isNotEmpty()) {
             val chunk = Json.parseToJsonElement(data) as? JsonObject
             val first = (chunk?.get("choices") as? JsonArray)?.firstOrNull() as? JsonObject

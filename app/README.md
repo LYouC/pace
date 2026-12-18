@@ -49,7 +49,7 @@ GitHub 运行器用 Gradle 初始化脚本指定 Maven Central、Google Maven �
 - [MainActivity.kt](src/main/java/com/pace/app/MainActivity.kt) 接入 Compose、系统栏及 ViewModel。
 - [AndroidManifest.xml](src/main/AndroidManifest.xml) 声明启动入口、网络和备份配置。
 
-真实服务从「设置 → 模型设置」配置。显式设置 `PACE_TEST_LIVE_AGENT=1` 后可运行 `AgentLiveServiceTest`，它使用 Git 忽略的 `.env.agent.local` 和虚构任务验证普通问答与成组提案。模型设置位于应用私有偏好。需要覆盖数据库或清除应用数据的测试使用独立测试机。
+真实服务从「设置 → 模型设置」配置。显式设置 `PACE_TEST_LIVE_AGENT=1` 后可运行 `AgentLiveServiceTest`，它使用 Git 忽略的 `.env.agent.local` 和虚构任务验证普通问答、新增重要任务与成组提案。新增任务用例在空的内存工作区确认提案，检查标题、截止日、重要性和完成状态。模型设置位于应用私有偏好。需要覆盖数据库或清除应用数据的测试使用独立测试机。
 
 本地用 `AgentProtocolTest` 通过 HTTPS 模型桩验证 Koog 生成的工具 Schema、任务字段预演、思考分片和请求重试。在隔离 API 37 模拟器上以 `com.pace.app.AgentRecoveryTest` 限定设备测试，核对思考栏折叠与展开、取消后的清理、恢复、提案确认，以及直接执行的结果、旧卡和事务回滚。
 

@@ -3,18 +3,23 @@ package com.pace.app
 import com.pace.app.agent.AgentContext
 import com.pace.app.agent.AgentConversationContext
 import com.pace.app.agent.AgentRuntime
+import com.pace.app.agent.applyAgentProposal
+import com.pace.app.data.InMemoryWorkspace
 import com.pace.app.data.MessageRow
 import com.pace.app.data.ModelCredentials
 import com.pace.app.data.ModelSettings
+import com.pace.app.domain.Importance
+import com.pace.app.domain.Task
+import com.pace.app.domain.TaskResult
 import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.WorkspaceView
-import com.pace.app.domain.Task
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -43,7 +48,20 @@ class AgentLiveServiceTest {
         assertEquals(listOf(report), snapshot.tasks)
     }
 
-    private suspend fun send(text: String): com.pace.app.agent.PreparedTurn {
+    @Test
+    fun modelCanCreateAnImportantTaskDueToday() = runBlocking {
+        val workspace = InMemoryWorkspace { today }
+        val turn = send("添加一个新的任务，准备总结心得，今天必须完成，很重要", workspace.readSnapshot())
+        assertTrue(turn.text.isNotBlank())
+        assertEquals(TaskResult.Saved, workspace.operations.applyAgentProposal(turn.proposals.single()))
+        val task = workspace.readSnapshot().tasks.single()
+        assertEquals("准备总结心得", task.title)
+        assertEquals(today, task.expectedEnd)
+        assertTrue(task.importance == Importance.High || task.importance == Importance.Critical)
+        assertFalse(task.done)
+    }
+
+    private suspend fun send(text: String, workspace: WorkspaceSnapshot = snapshot): com.pace.app.agent.PreparedTurn {
         assumeTrue("Set PACE_TEST_LIVE_AGENT=1 to run the configured model", System.getenv("PACE_TEST_LIVE_AGENT") == "1")
         val file = sequenceOf(File(".env.agent.local"), File("../.env.agent.local")).firstOrNull(File::isFile)
             ?: error("Missing local model configuration")
@@ -56,8 +74,12 @@ class AgentLiveServiceTest {
             ModelSettings(settings.getValue("XIXU_BASE_URL"), settings.getValue("XIXU_MODEL"), true),
             settings.getValue("XIXU_API_KEY"),
         )
-        val message = MessageRow("live-test", "test", "User", text, 0, false, report.id, "Running")
-        val context = AgentContext(WorkspaceView(snapshot, today), today.atTime(10, 0).atZone(ZoneId.of("Asia/Shanghai")), report.id, null, "")
+        val focusedId = workspace.tasks.singleOrNull()?.id
+        val message = MessageRow("live-test", "test", "User", text, 0, false, focusedId, "Running")
+        val context = AgentContext(
+            WorkspaceView(workspace, today), today.atTime(10, 0).atZone(ZoneId.of("Asia/Shanghai")),
+            focusedId, null, "", text,
+        )
         return withTimeout(120_000L) {
             AgentRuntime().respond(
                 model, message, context, AgentConversationContext(recent = listOf(message)),

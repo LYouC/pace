@@ -314,7 +314,8 @@ class AgentProtocolTest {
                 {"type":"split","taskId":"report","steps":[{"title":"列提纲","ref":"outline"}]},
                 {"type":"adjustTask","taskId":"report","arrangements":[{"target":{"date":"$date","scope":"整理提纲"}}]}
             ]"""
-            server.enqueue(toolReply("""{"actions":$actions,"reason":"周末前推进"}"""))
+            val args = """{"actions":$actions,"reason":"周末前推进"}"""
+            server.enqueue(toolReply(args))
             server.enqueue(finalReply())
             val context = AgentContext(WorkspaceView(snapshot, date), date.atStartOfDay(ZoneId.of("UTC")), null, null, "")
             val turn = respond(runner, credentials, context)
@@ -324,7 +325,9 @@ class AgentProtocolTest {
             assertTrue(card.changes.contains("新增步骤 列提纲"))
             assertTrue(card.changes.contains("整理提纲"))
             server.takeRequest()
-            val receipt = latestToolReceipt(server)
+            val followup = Json.parseToJsonElement(requireNotNull(server.takeRequest().body).utf8()).jsonObject
+            assertEquals(listOf(Json.parseToJsonElement(args)), toolArguments(followup))
+            val receipt = latestToolReceipt(followup)
             assertEquals("pending_confirmation", receipt.getValue("status").jsonPrimitive.content)
             assertEquals(1, receipt.getValue("cards").jsonArray.size)
         }
@@ -541,6 +544,7 @@ class AgentProtocolTest {
             assertEquals(firstFollowup, retriedFollowup)
             assertFalse(firstReasoning in firstFollowup)
             val followup = Json.parseToJsonElement(retriedFollowup).jsonObject
+            assertEquals(listOf(proposalArgs, taskArgs).map { Json.parseToJsonElement(it.content) }, toolArguments(followup))
             assertEquals(JsonPrimitive(effort), followup["reasoning_effort"])
             assertFalse("thinking" in followup)
             val receipts = followup.getValue("messages").jsonArray
@@ -599,8 +603,18 @@ class AgentProtocolTest {
             AgentConversationContext(recent = listOf(message)), { _, _ -> emptyList() }, onPreview)
     }
 
-    private fun latestToolReceipt(server: MockWebServer): JsonObject {
-        val request = Json.parseToJsonElement(requireNotNull(server.takeRequest().body).utf8()).jsonObject
+    private fun toolArguments(request: JsonObject) = request.getValue("messages").jsonArray
+        .flatMap { it.jsonObject["tool_calls"]?.jsonArray.orEmpty() }
+        .map { call ->
+            val args = call.jsonObject.getValue("function").jsonObject.getValue("arguments").jsonPrimitive
+            assertTrue(args.isString)
+            Json.parseToJsonElement(args.content)
+        }
+
+    private fun latestToolReceipt(server: MockWebServer) =
+        latestToolReceipt(Json.parseToJsonElement(requireNotNull(server.takeRequest().body).utf8()).jsonObject)
+
+    private fun latestToolReceipt(request: JsonObject): JsonObject {
         val receipt = request.getValue("messages").jsonArray.last().jsonObject
         return Json.parseToJsonElement(receipt.getValue("content").jsonPrimitive.content).jsonObject
     }
