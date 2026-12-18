@@ -4,6 +4,7 @@ import android.net.Uri
 import com.pace.app.domain.reminderShift
 import com.pace.app.domain.shiftBy
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.snap
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -77,9 +80,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -119,6 +124,7 @@ import com.pace.app.domain.WorkspaceView
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
@@ -275,6 +281,10 @@ private fun WorkspaceContent(
     val back: () -> Unit = { nav.popBackStack() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val todayList = rememberLazyListState()
+    val taskList = rememberLazyListState()
+    val settingsScroll = rememberScrollState()
+    val focus = LocalFocusManager.current
     val writes = taskListWrites ?: remember(scope) { TaskListWrites(scope) }
     val skips = skipTodayActions ?: remember(scope) { SkipTodayActions(scope) { _, _, _ -> SkipTodayResult() } }
     val skipLocation = entry?.id?.let { SkipLocation(it, state.date) }
@@ -377,7 +387,16 @@ private fun WorkspaceContent(
     }, bottomBar = {
         if (currentPage != null) {
             WorkspaceNavigation(currentPage, reserveLauncher = launcherVisible && launcherY == 1f) { page ->
-                if (currentPage != page) {
+                if (currentPage == page) {
+                    focus.clearFocus()
+                    scope.launch {
+                        when (page) {
+                            MainPage.Today -> todayList.animateScrollToItem(0)
+                            MainPage.Tasks -> taskList.animateScrollToItem(0)
+                            MainPage.Settings -> settingsScroll.animateScrollTo(0)
+                        }
+                    }
+                } else {
                     leaveTaskManagement()
                     snackbar.currentSnackbarData?.dismiss()
                     nav.navigate(page.route) {
@@ -418,7 +437,7 @@ private fun WorkspaceContent(
                             state, energy, onEnergyChange, openNewTask, openTask,
                             { task, done -> toggleTask(task, done) }, { deleteTasks(todayManagement, it) }, taskAction, ::moveTaskToToday,
                             { task, progress -> changeProgress(task, progress) }, repeatAction, requestSkip,
-                            todayManagement,
+                            todayManagement, list = todayList,
                             restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Today }.orEmpty(),
                             onFocusRestored = clearTaskFocus,
                         )
@@ -426,7 +445,7 @@ private fun WorkspaceContent(
                     composable(MainPage.Tasks.route) {
                         TaskListPage(
                             state, openNewTask, openTask, ::toggleTask, { deleteTasks(taskListManagement, it) }, taskAction, ::moveTaskToToday,
-                            ::changeProgress, repeatAction, taskListManagement,
+                            ::changeProgress, repeatAction, taskListManagement, list = taskList,
                             modifier = Modifier.consumeWindowInsets(padding),
                             restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Tasks }.orEmpty(),
                             onFocusRestored = clearTaskFocus,
@@ -435,7 +454,7 @@ private fun WorkspaceContent(
                     composable(MainPage.Settings.route) {
                         SettingsPage(
                             theme, preference, onThemeChange, onSavePreference,
-                            agentExecutionMode, onAgentExecutionModeChange,
+                            agentExecutionMode, onAgentExecutionModeChange, scroll = settingsScroll,
                             modifier = Modifier.consumeWindowInsets(padding),
                         ) {
                             showModelSettings = true
@@ -564,6 +583,8 @@ private fun WorkspaceNavigation(selectedPage: MainPage, reserveLauncher: Boolean
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 MainPage.entries.forEach { page ->
                     val selected = page == selectedPage
+                    val scale by animateFloatAsState(if (selected) 1.08f else 0.94f,
+                        spring(dampingRatio = 0.52f, stiffness = 420f))
                     val tint by animateColorAsState(if (selected) colors.primary else colors.onSurfaceVariant, tween(160))
                     Column(
                         Modifier.weight(1f).heightIn(min = 52.dp).clip(controlShape)
@@ -572,7 +593,7 @@ private fun WorkspaceNavigation(selectedPage: MainPage, reserveLauncher: Boolean
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
-                            Icon(page.icon, null, Modifier.size(22.dp), tint = tint)
+                            Icon(page.icon, null, Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale }, tint = tint)
                         }
                         Text(page.title, style = MaterialTheme.typography.labelMedium, color = tint,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)

@@ -1,5 +1,6 @@
 package com.pace.app.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -34,6 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,9 +57,22 @@ import androidx.compose.ui.unit.dp
 private val DetailIconSize = 18.dp
 
 @Composable
-internal fun DetailGroup(content: @Composable () -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) { content() }
+internal fun DetailGroup(accent: Boolean = false, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    var focused by remember { mutableStateOf(false) }
+    val outline by animateColorAsState(when {
+        focused -> colors.primary
+        accent -> focusOutline
+        else -> colors.outlineVariant
+    }, tween(180))
+    OutlinedCard(
+        Modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus }.focusGroup(),
+        border = BorderStroke(1.dp, outline), shape = panelShape,
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (accent) lerp(colors.surface, colors.primaryContainer, 0.46f) else colors.surface,
+        ),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) { content() }
     }
 }
 

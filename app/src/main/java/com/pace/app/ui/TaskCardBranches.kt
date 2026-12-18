@@ -33,9 +33,12 @@ private data class TaskPath(val task: Task, val parents: List<String>, val inden
     val groupId get() = parents.firstOrNull() ?: task.id
 }
 
-internal fun taskCardRows(visible: List<Task>, visibleIds: Set<String>, tree: TaskTree): List<TaskCardRow> {
-    val paths = visible.map { task ->
+internal fun taskCardRows(
+    visible: List<Task>, visibleIds: Set<String>, tree: TaskTree, collapsed: Set<String> = emptySet(),
+): List<TaskCardRow> {
+    val paths = visible.mapNotNull { task ->
         val ancestors = tree.ancestorsOf(task).takeWhile { it.id in visibleIds }.toList()
+        if (ancestors.any { it.id in collapsed }) return@mapNotNull null
         TaskPath(task, ancestors.takeLast(MaxStepIndentation).asReversed().map(Task::id), ancestors.size)
     }
     val lastChild = paths.mapNotNull { path -> path.parents.lastOrNull()?.let { it to path.task.id } }.toMap()

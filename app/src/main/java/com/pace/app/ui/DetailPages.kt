@@ -9,8 +9,12 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -40,6 +44,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Edit
@@ -146,6 +151,7 @@ internal fun SettingsPage(
     agentExecutionMode: AgentExecutionMode,
     onAgentExecutionModeChange: (AgentExecutionMode) -> Unit,
     modifier: Modifier = Modifier,
+    scroll: ScrollState,
     onModelSettings: () -> Unit,
 ) {
     var draft by rememberSaveable { mutableStateOf(preference) }
@@ -154,7 +160,7 @@ internal fun SettingsPage(
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(pagePadding),
+        modifier.fillMaxSize().imePadding().verticalScroll(scroll).padding(pagePadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         PageHeading("设置")
@@ -239,26 +245,30 @@ internal fun SettingsPage(
 private fun ThemeSelector(theme: ThemeMode, onThemeChange: (ThemeMode) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceContainer, controlShape).padding(3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         ThemeMode.entries.forEach { mode ->
             val selected = mode == theme
-            val background by animateColorAsState(if (selected) colors.primary else colors.surfaceContainer, tween(180))
-            val foreground by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, tween(180))
-            Box(
-                Modifier.weight(if (mode == ThemeMode.System) 1.5f else 1f)
-                    .clip(RoundedCornerShape(10.dp)).background(background)
-                    .selectable(selected, role = Role.RadioButton) { onThemeChange(mode) }.heightIn(min = 48.dp),
-                contentAlignment = Alignment.Center,
+            val outline by animateColorAsState(if (selected) colors.primary else colors.outlineVariant, tween(180))
+            Column(
+                Modifier.weight(if (mode == ThemeMode.System) 1.45f else 1f)
+                    .clip(controlShape).background(if (selected) colors.primaryContainer else colors.surface)
+                    .border(if (selected) 2.dp else 1.dp, outline, controlShape)
+                    .selectable(selected, role = Role.RadioButton) { onThemeChange(mode) },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Landscape(Modifier.fillMaxWidth().height(38.dp), night = mode == ThemeMode.Dark,
+                    split = mode == ThemeMode.System)
                 Text(
                     when (mode) {
                         ThemeMode.System -> "跟随系统"
                         ThemeMode.Light -> "浅色"
                         ThemeMode.Dark -> "深色"
                     },
-                    textAlign = TextAlign.Center, color = foreground, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(vertical = 6.dp), textAlign = TextAlign.Center,
+                    color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }
@@ -503,13 +513,17 @@ internal fun TaskDetailsPage(
                 }
             }
         }
+        val errorField = remember { BringIntoViewRequester() }
+        LaunchedEffect(error, versionConflict) {
+            if (error != null || versionConflict) errorField.bringIntoView()
+        }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            DetailGroup {
-                val branchColor = MaterialTheme.colorScheme.outlineVariant
+            DetailGroup(accent = true) {
+                val branchColor = focusOutline
                 val nameBranch = if (canAddSteps || steps.isNotEmpty()) Modifier.detailParentBranch(branchColor) else Modifier
                 DetailLine(nameBranch, icon = { DetailIcon(Icons.Outlined.Edit) }) {
                     DetailTextInput(
@@ -520,7 +534,7 @@ internal fun TaskDetailsPage(
                             nameError = null
                         },
                         modifier = Modifier.weight(1f).bringIntoViewRequester(nameField),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                         validation = nameError,
                     )
                 }
@@ -529,7 +543,10 @@ internal fun TaskDetailsPage(
                         val last = !canAddSteps && index == steps.lastIndex
                         Column(Modifier.detailBranch(branchColor, last).padding(start = 30.dp)) {
                             DetailLine(Modifier.clickable(enabled = !saving, role = Role.Button) { onOpenTask(step) }) {
-                                Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text(step.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                    color = if (step.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                if (step.done) Icon(Icons.Outlined.Check, "已完成", Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary)
                                 DetailIcon(Icons.AutoMirrored.Outlined.KeyboardArrowRight)
                             }
                         }
@@ -578,7 +595,7 @@ internal fun TaskDetailsPage(
             DetailGroup {
                 DetailSelector("重要性", importance, listOf(null) + Importance.entries, { it.displayLabel() }, icon = {
                     Icon(painterResource(R.drawable.ic_task_flag), null, Modifier.height(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        tint = importance?.labelColor() ?: MaterialTheme.colorScheme.onSurfaceVariant)
                 }) { importance = it }
                 HorizontalDivider(Modifier.padding(start = 28.dp))
                 if (task?.parentId == null) {
@@ -699,40 +716,46 @@ internal fun TaskDetailsPage(
                     }
                 }
             }
-            error?.let { message ->
-                Text(
-                    message,
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (versionConflict) {
-                TextButton(onClick = { reviewing = true }) {
-                    Text("核对最新版本")
+            Column(Modifier.fillMaxWidth().bringIntoViewRequester(errorField)) {
+                error?.let { message ->
+                    Text(
+                        message,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (versionConflict) {
+                    TextButton(onClick = { reviewing = true }) {
+                        Text("核对最新版本")
+                    }
                 }
             }
             mergeNotice?.let {
                 Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 5.dp) {
             FlowRow(
-                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                if (task != null && onAction != null && captureDeletion != null) {
+                if (!keyboardOpen && task != null && onAction != null && captureDeletion != null) {
                     TextButton(enabled = !saving, onClick = {
                         deletion = listOf(captureDeletion(TaskReference(task.id, draftVersion())))
                         confirmDelete = true
                     }) { Text("删除$kind", color = MaterialTheme.colorScheme.error) }
-                } else {
+                } else if (!keyboardOpen) {
                     TextButton(onClick = onBack, enabled = !saving) { Text("取消") }
                 }
-                if (task != null && onAction != null && !locked && repeat?.canAct != false) {
+                if (!keyboardOpen && task != null && onAction != null && !locked && repeat?.canAct != false) {
                     TextButton(enabled = !saving, onClick = {
                         executeAction(if (task.done) DetailAction.Restore else DetailAction.Complete, null)
                     }) { Text(if (task.done) "恢复$kind" else "完成$kind") }
                 }
-                Button(modifier = Modifier.weight(1f).padding(start = 8.dp),
-                    shape = controlShape, enabled = !saving && !versionConflict, onClick = {
+                Button(modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = panelShape, enabled = !saving && !versionConflict, onClick = {
                     error = null
                     val titleLength = name.trim().length
                     nameError = when {
@@ -795,7 +818,10 @@ internal fun TaskDetailsPage(
                             it in baseFields.reminders && it.futureOnce(now)
                         }) shiftEdit = edit
                     else formWrite.save(edit, onSave)
-                }) { Text("保存$kind") }
+                }) {
+                    Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                    Text("保存$kind", Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

@@ -2,8 +2,16 @@ package com.pace.app.ui
 
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
@@ -44,6 +51,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -57,6 +68,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -193,6 +205,7 @@ internal fun TodayPage(
     onRepeatAction: (Task, RepeatAction) -> Unit,
     onSkipSelected: (List<TaskReference>) -> Unit,
     management: TaskManagement,
+    list: LazyListState,
     restoreTaskPath: List<String> = emptyList(),
     onFocusRestored: () -> Unit = {},
 ) {
@@ -208,7 +221,6 @@ internal fun TodayPage(
     }
     BackHandler(enabled = managing, onBack = management::clear)
     val deletion = rememberTaskDeletion(state.tasks, management, onDelete)
-    val list = rememberLazyListState()
     val returnFocus = remember { FocusRequester() }
     val returnView = remember { BringIntoViewRequester() }
     val returnModifier = Modifier.focusRequester(returnFocus).bringIntoViewRequester(returnView)
@@ -261,7 +273,7 @@ internal fun TodayPage(
                     !state.loaded -> Text("正在读取任务")
                     state.loadFailed -> Text("无法读取本机任务", color = MaterialTheme.colorScheme.error)
                     state.tasks.isEmpty() -> EmptyPanel("给今天一个开始", action = "记下一件事", onAction = onNew,
-                        hint = "新建任务后，可以通过任务菜单加入待推进。")
+                        hint = "建好任务后，在更多菜单中加入待推进。")
                     else -> TodayDropRegion(drag, "pending-empty", TodayAction.Enqueue) {
                         QuietRow("暂无待推进任务")
                     }
@@ -385,10 +397,11 @@ private fun TodayTaskCard(
     onShowHistory: (Task) -> Unit,
 ) {
     val focusedGroup = group.root.id == plan.focusedId
-    val rows = if (selected == null) group.rows else listOf(group.root)
+    var collapsed by rememberSaveable(group.root.id) { mutableStateOf(false) }
+    val rows = if (selected == null && !collapsed) group.rows else listOf(group.root)
     val rowIds = rows.mapTo(hashSetOf(), Task::id)
     val cardRows = taskCardRows(rows, rowIds, tree)
-    Column(cardModifier) {
+    Column(cardModifier.animateContentSize(tween(220))) {
         cardRows.forEachIndexed { index, row ->
             key(row.task.id) {
                 val task = row.task
@@ -405,6 +418,7 @@ private fun TodayTaskCard(
                     selection = selected?.contains(task.id),
                     onSelect = { onSelect(task, it) },
                     focusedGroup = focusedGroup,
+                    onToggleSteps = { collapsed = !collapsed },
                     compactCompleted = group.root.done,
                     titleModifier = if (task.id == focusTaskId) dragHandle.then(modifier) else dragHandle,
                 )
@@ -444,6 +458,7 @@ internal fun TaskListPage(
     onProgress: (Task, Int) -> Unit,
     onRepeatAction: (Task, RepeatAction) -> Unit,
     management: TaskManagement,
+    list: LazyListState,
     modifier: Modifier = Modifier,
     restoreTaskPath: List<String> = emptyList(),
     onFocusRestored: () -> Unit = {},
@@ -469,24 +484,37 @@ internal fun TaskListPage(
     val reminders = reminderSection(state, today = false, ids = matching.mapTo(hashSetOf(), Task::id),
         future = completion != CompletionFilter.Done, history = completion != CompletionFilter.Open)
     val visibleIds = remember(visible) { visible.mapTo(hashSetOf(), Task::id) }
-    val taskRows = remember(visible, tree, visibleIds) { taskCardRows(visible, visibleIds, tree) }
+    val activeCompletionFilter = completion != CompletionFilter.All
+    val filtered = activeCompletionFilter || importance != ImportanceFilter.All || type != TypeFilter.All
+    val canFold = !filtered && query.isBlank() && !managing
+    var folded by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val taskRows = remember(visible, tree, folded, canFold) {
+        taskCardRows(visible, visibleIds, tree, if (canFold) folded.toSet() else emptySet())
+    }
     val selectedIds = management.selected.filter { it in visibleIds }
     LaunchedEffect(visibleIds, state.loaded, state.loadFailed) {
         if (state.loaded && !state.loadFailed) management.selected = management.selected.filter { it in visibleIds }
     }
     val deletion = rememberTaskDeletion(tasks, management, onDelete)
     BackHandler(enabled = managing, onBack = management::clear)
-    val list = rememberLazyListState()
     val returnFocus = remember { FocusRequester() }
     val returnView = remember { BringIntoViewRequester() }
     val returnModifier = Modifier.focusRequester(returnFocus).bringIntoViewRequester(returnView)
-    val restoreId = restoreTaskPath.firstOrNull { it in visibleIds }
+    val restoreId = restoreTaskPath.firstOrNull { id -> taskRows.any { it.task.id == id } }
     val returnTarget = if (state.loaded && restoreTaskPath.isNotEmpty()) {
         if (restoreId == null) TaskFocusTarget("filters", 2) else TaskFocusTarget(
             restoreId, 4 + reminders.itemCount + (if (managing) 1 else 0) + taskRows.indexOfFirst { it.task.id == restoreId }, restoreId,
         )
     } else null
-    val activeCompletionFilter = completion != CompletionFilter.All
+    val focusManager = LocalFocusManager.current
+    val resetSearch = {
+        query = ""
+        type = TypeFilter.All
+        importance = ImportanceFilter.All
+        completion = CompletionFilter.All
+        focusManager.clearFocus()
+        list.requestScrollToItem(0)
+    }
     val restoreFilterFocus = returnTarget?.key == "filters"
     RestoreListFocus(list, returnTarget, returnFocus, returnView, onFocusRestored)
     LazyColumn(
@@ -495,7 +523,13 @@ internal fun TaskListPage(
         contentPadding = pagePadding,
     ) {
         item {
-            PageHeading("所有任务", Modifier.padding(bottom = 14.dp))
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                PageHeading("所有任务", Modifier.weight(1f))
+                AnimatedVisibility(filtered || query.isNotBlank()) {
+                    TextButton(onClick = resetSearch) { Text("重置") }
+                }
+            }
         }
         item {
             TaskSearch(query) { query = it }
@@ -539,12 +573,14 @@ internal fun TaskListPage(
         if (visible.isEmpty()) {
             item {
                 Box(Modifier.padding(top = 8.dp)) {
+                    val noMatch = state.loaded && !state.loadFailed && tasks.isNotEmpty()
                     EmptyPanel(when {
                         !state.loaded -> "正在读取任务"
                         state.loadFailed -> "无法读取本机任务"
                         tasks.isEmpty() -> "这里还没有任务记录"
                         else -> "没有匹配的任务"
-                    })
+                    }, showIllustration = state.loaded && !state.loadFailed,
+                        action = if (noMatch) "查看全部任务" else null, onAction = resetSearch)
                 }
             }
         }
@@ -560,6 +596,11 @@ internal fun TaskListPage(
                 modifier = Modifier.animateItem().padding(top = if (first) 8.dp else 0.dp),
                 onDelete = if (managing) null else { { deletion.request(listOf(task.id)) } },
                 titleModifier = if (returnTarget?.taskId == task.id) returnModifier else Modifier,
+                search = query.trim(),
+                focusedGroup = row.groupId == plan.focusedId,
+                onToggleSteps = if (canFold) {
+                    { folded = if (task.id in folded) folded - task.id else folded + task.id }
+                } else null,
                 selection = if (managing) task.id in selectedIds else null,
                 onSelect = { checked ->
                     management.selected = if (checked) selectedIds + task.id else selectedIds - task.id
@@ -589,6 +630,17 @@ private fun TaskSelectionBar(
     }
 }
 
+internal fun highlightedTitle(title: String, search: String, tint: Color): AnnotatedString = buildAnnotatedString {
+    append(title)
+    if (search.isEmpty()) return@buildAnnotatedString
+    val highlight = SpanStyle(background = tint.copy(alpha = 0.19f))
+    var index = title.indexOf(search, ignoreCase = true)
+    while (index >= 0) {
+        addStyle(highlight, index, index + search.length)
+        index = title.indexOf(search, startIndex = index + search.length, ignoreCase = true)
+    }
+}
+
 @Composable
 private fun TaskSearch(query: String, onQueryChange: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -602,7 +654,7 @@ private fun TaskSearch(query: String, onQueryChange: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = if (focused) colors.primary else colors.onSurfaceVariant)
         DetailTextInput(
             "搜索任务", query, onQueryChange, Modifier.weight(1f).onFocusChanged { focused = it.hasFocus },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -652,9 +704,19 @@ internal fun TaskSectionHeading(
             verticalAlignment = Alignment.CenterVertically) {
             SectionHeading(title)
             if (count > 0 && management?.active != true) {
-                Text("$count", Modifier.background(colors.surfaceContainerHigh, CircleShape)
-                    .padding(horizontal = 7.dp, vertical = 2.dp).clearAndSetSemantics { text = AnnotatedString("$count 项") },
-                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                AnimatedContent(
+                    count,
+                    modifier = Modifier.background(colors.primaryContainer, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .clearAndSetSemantics { text = AnnotatedString("$count 项") },
+                    transitionSpec = {
+                        val direction = if (targetState > initialState) 1 else -1
+                        (slideInVertically(tween(190)) { direction * it } + fadeIn(tween(130))) togetherWith
+                            (slideOutVertically(tween(160)) { -direction * it } + fadeOut(tween(110)))
+                    },
+                ) { value ->
+                    Text("$value", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+                }
             }
             trailing?.invoke(this)
         }
@@ -674,14 +736,18 @@ internal fun TaskSectionHeading(
 @Composable
 private fun QuietRow(label: String) {
     val colors = MaterialTheme.colorScheme
-    Text(
-        label, Modifier.fillMaxWidth().background(colors.surfaceContainer, controlShape).padding(14.dp),
-        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-    )
+    Row(Modifier.fillMaxWidth().background(colors.surfaceContainer, controlShape).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_today_start), null, Modifier.size(18.dp), tint = colors.primary)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+    }
 }
 
 @Composable
-private fun EmptyPanel(title: String, action: String? = null, hint: String? = null, onAction: () -> Unit = {}) {
+private fun EmptyPanel(
+    title: String, action: String? = null, hint: String? = null,
+    showIllustration: Boolean = true, onAction: () -> Unit = {},
+) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth().background(colors.surface, panelShape)
@@ -689,18 +755,17 @@ private fun EmptyPanel(title: String, action: String? = null, hint: String? = nu
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (action != null) {
-            Icon(painterResource(R.drawable.ic_today_start), null,
-                Modifier.background(colors.primaryContainer, CircleShape).padding(12.dp).size(26.dp),
-                tint = colors.onPrimaryContainer)
-        }
-        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        if (showIllustration) PaperPlane()
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center)
         if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
             color = colors.onSurfaceVariant)
         if (action != null) {
-            Button(onClick = onAction, shape = controlShape) {
-                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
+            Button(onClick = onAction, modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp), shape = CircleShape) {
+                if (hint != null) {
+                    Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
                 Text(action)
             }
         }
@@ -709,7 +774,9 @@ private fun EmptyPanel(title: String, action: String? = null, hint: String? = nu
 
 // Keep each row in the lazy list while drawing one continuous outline for the visible branch.
 @Composable
-private fun Modifier.taskCardSegment(first: Boolean, last: Boolean, focused: Boolean, highlighted: Boolean): Modifier {
+private fun Modifier.taskCardSegment(
+    first: Boolean, last: Boolean, focused: Boolean, highlighted: Boolean, completed: Boolean,
+): Modifier {
     val colors = MaterialTheme.colorScheme
     val radius = 18.dp
     val top = if (first) radius else 0.dp
@@ -722,11 +789,18 @@ private fun Modifier.taskCardSegment(first: Boolean, last: Boolean, focused: Boo
     }, tween(160))
     val surface by animateColorAsState(when {
         highlighted -> colors.primaryContainer
-        focused -> lerp(colors.surface, colors.primaryContainer, 0.47f)
+        completed -> colors.surfaceContainerLow
+        !first -> if (focused) lerp(colors.surface, colors.primaryContainer, 0.25f) else colors.surfaceContainerLow
+        focused -> lerp(colors.surface, colors.primaryContainer, 0.7f)
         else -> colors.surface
     }, tween(180))
     return fillMaxWidth().clip(shape)
         .background(surface).drawBehind {
+            if (focused && first) {
+                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, colors.surface.copy(alpha = 0.65f))))
+                drawRoundRect(colors.primary, Offset(0f, 14.dp.toPx()), Size(4.dp.toPx(), size.height - 28.dp.toPx()),
+                    CornerRadius(2.dp.toPx()))
+            }
             val stroke = 1.dp.toPx()
             // Extend unrounded ends beyond the clip so there are no seams between rows.
             val inset = stroke / 2
@@ -764,6 +838,8 @@ private fun TaskCardItem(
     onSelect: (Boolean) -> Unit = {},
     focusedGroup: Boolean = false,
     compactCompleted: Boolean = false,
+    search: String = "",
+    onToggleSteps: (() -> Unit)? = null,
 ) {
     var confirmStop by key(today, repeat?.due) { rememberSaveable { mutableStateOf(false) } }
     val task = row.task
@@ -791,14 +867,14 @@ private fun TaskCardItem(
     val rowMinHeight = if (isStep) stepRowHeight else TaskStatusTargetSize
     val hasSteps = !isStep && tree.hasSteps(task)
     val showProgress = !compactCompleted && selection == null && !isStep && (hasSteps || task.showProgress)
-    val titleStyle = if (isStep) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium
+    val titleStyle = if (isStep) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp)
     val titleHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
     val badgeHeight = with(LocalDensity.current) { MaterialTheme.typography.labelSmall.lineHeight.toDp() + 2.dp }
     val verticalPadding = if (isStep) 2.dp else ((TaskStatusTargetSize - titleHeight) / 2).coerceAtLeast(4.dp)
     val lineArrangement = Arrangement.spacedBy(if (isStep) 0.dp else taskCardLineSpacing, Alignment.CenterVertically)
     val branchColor = if (focusedGroup) focusOutline else colors.outlineVariant
     Row(
-        modifier.taskCardSegment(first, last, focusedGroup, highlighted || selection == true)
+        modifier.taskCardSegment(first, last, focusedGroup, highlighted || selection == true, task.done)
             .padding(top = if (isStep && first) 6.dp else 0.dp, bottom = if (isStep && last) 6.dp else 0.dp)
             .taskCardBranch(row, branchColor, statusTopAligned = !isStep)
             .padding(start = row.startPadding, end = 4.dp),
@@ -835,7 +911,7 @@ private fun TaskCardItem(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                TaskCheckMark(checked, locked, isStep && selection == null)
+                key(selection != null) { TaskCheckMark(checked, locked, isStep && selection == null) }
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = lineArrangement) {
@@ -849,9 +925,15 @@ private fun TaskCardItem(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val muted = task.done && selection == null
-                    val titleColor by animateColorAsState(if (muted) colors.onSurfaceVariant else colors.onSurface)
+                    val titleColor by animateColorAsState(when {
+                        muted -> colors.onSurfaceVariant
+                        focusedGroup && !isStep -> colors.onPrimaryContainer
+                        else -> colors.onSurface
+                    })
                     Text(
-                        task.title, Modifier.weight(1f, fill = false),
+                        remember(task.title, search, colors.primary) {
+                            highlightedTitle(task.title, search, colors.primary)
+                        }, Modifier.weight(1f, fill = false),
                         style = titleStyle.copy(lineBreak = LineBreak.Heading),
                         color = titleColor, textDecoration = if (muted) TextDecoration.LineThrough else null,
                         fontWeight = if (isStep) FontWeight.Normal else FontWeight.SemiBold,
@@ -881,11 +963,13 @@ private fun TaskCardItem(
                 if (parentTitle != null) {
                     Text("上级 $parentTitle", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                if (!compactCompleted) TaskScheduleSummary(task, today, repeat, plan.arrangement(task))
+                if (!compactCompleted) TaskScheduleSummary(task, today, repeat, plan.arrangement(task), task.id == plan.focusedId)
             }
             if (showProgress) {
                 TaskProgressRow(task.title, tree.percent(task), Modifier.padding(bottom = if (last) verticalPadding else 4.dp)) {
-                    if (repeat?.canAct != false && !hasSteps) {
+                    if (hasSteps && onToggleSteps != null) {
+                        StepToggle(task.title, tree.directSteps(task), row.hasVisibleChildren, onToggleSteps)
+                    } else if (repeat?.canAct != false && !hasSteps) {
                         key(today, repeat?.due) {
                             ProgressStageMenu(task.title, task.progress, compact = true) { onProgress(task, it) }
                         }
@@ -900,20 +984,32 @@ private fun TaskCardItem(
                     Icon(Icons.Outlined.MoreVert, "${task.title}的更多操作", Modifier.rotate(90f),
                         tint = colors.onSurfaceVariant)
                 }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(menu, onDismissRequest = { menu = false }, shape = panelShape, containerColor = colors.surface) {
                     DropdownMenuItem(
                         text = { Text("编辑$kind") },
+                        leadingIcon = { DetailIcon(Icons.Outlined.Edit) },
                         onClick = { menu = false; onOpen(task) },
                     )
                     if (task.canMoveToToday(today)) {
                         DropdownMenuItem(
                             text = { Text("移动到今天") },
+                            leadingIcon = { DetailIcon(Icons.Outlined.DateRange) },
                             onClick = { menu = false; onMoveToToday(task) },
                         )
                     }
                     plan.actions(task).forEach { action ->
                         DropdownMenuItem(
                             text = { Text(action.label(task.id == plan.focusedId, plan.willShowInRecent(task))) },
+                            leadingIcon = {
+                                val icon = when (action) {
+                                    TodayAction.Enqueue -> Icons.Outlined.Add
+                                    TodayAction.Defer -> Icons.Outlined.Close
+                                    TodayAction.Focus -> Icons.Outlined.Star
+                                    TodayAction.Earlier, TodayAction.Later -> Icons.Outlined.KeyboardArrowDown
+                                }
+                                Icon(icon, null, Modifier.size(18.dp).rotate(if (action == TodayAction.Earlier) 180f else 0f),
+                                    tint = colors.onSurfaceVariant)
+                            },
                             onClick = {
                                 menu = false
                                 onTodayAction(task, action)
@@ -924,28 +1020,34 @@ private fun TaskCardItem(
                         if (!task.done && repeat.due == today && repeat.canAct) {
                             DropdownMenuItem(
                                 text = { Text("跳过今天") },
+                                leadingIcon = { DetailIcon(Icons.Outlined.DateRange) },
                                 onClick = { menu = false; onRepeatAction(task, RepeatAction.Skip) },
                             )
                         } else if (repeat.directlySkipped && !repeat.stopped) {
                             DropdownMenuItem(
                                 text = { Text("撤销跳过") },
+                                leadingIcon = { DetailIcon(Icons.Outlined.Refresh) },
                                 onClick = { menu = false; onRepeatAction(task, RepeatAction.UndoSkip) },
                             )
                         }
                         DropdownMenuItem(
                             text = { Text("查看完成记录") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_history), null, Modifier.size(18.dp)) },
                             onClick = { menu = false; onShowHistory(task) },
                         )
                         DropdownMenuItem(
                             text = { Text(if (repeat.stopped) "恢复重复" else "停止重复") },
+                            leadingIcon = { DetailIcon(Icons.Outlined.Refresh) },
                             onClick = {
                                 menu = false
                                 if (repeat.stopped) onRepeatAction(task, RepeatAction.Resume) else confirmStop = true
                             },
                         )
                     }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     DropdownMenuItem(
                         text = { Text("删除$kind", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp), tint = colors.error) },
                         onClick = { menu = false; onDelete() },
                     )
                 }
@@ -964,14 +1066,42 @@ private fun TaskCardItem(
 }
 
 @Composable
+private fun StepToggle(title: String, steps: List<Task>, expanded: Boolean, toggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val angle by animateFloatAsState(if (expanded) 180f else 0f, tween(190))
+    val done = steps.count { it.done }
+    Row(
+        Modifier.clip(controlShape).clickable(role = Role.Button,
+            onClickLabel = if (expanded) "收起步骤" else "展开步骤", onClick = toggle)
+            .semantics {
+                contentDescription = "$title 的步骤"
+                stateDescription = "${if (expanded) "已展开" else "已收起"}，共 ${steps.size} 步，已完成 $done 步"
+            }.heightIn(min = 32.dp).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text("步骤 $done/${steps.size}", Modifier.clearAndSetSemantics { },
+            style = MaterialTheme.typography.labelMedium, color = colors.primary)
+        Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(16.dp).rotate(angle), tint = colors.primary)
+    }
+}
+
+@Composable
 private fun TaskCheckMark(checked: Boolean, locked: Boolean, step: Boolean) {
     val colors = MaterialTheme.colorScheme
     val mark by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.68f, stiffness = 590f))
+    val ripple by animateFloatAsState(if (checked) 1f else 0f, tween(380))
     val shape = if (step) RoundedCornerShape(5.dp) else CircleShape
     val active = if (locked) colors.onSurfaceVariant else colors.primary
     val tint = lerp(colors.outline, active, mark.coerceIn(0f, 1f))
     Box(
         Modifier.size(if (step) 17.dp else TaskStatusMarkSize)
+            .drawBehind {
+                if (checked && ripple < 1f) {
+                    drawCircle(active.copy(alpha = (1f - ripple) * 0.5f),
+                        radius = size.minDimension / 2 + ripple * 7.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                }
+            }
             .border(1.5.dp, tint, shape)
             .background(active.copy(alpha = mark.coerceIn(0f, 1f)), shape),
         contentAlignment = Alignment.Center,
@@ -1130,19 +1260,26 @@ internal fun TaskArrangement.scopeLabel(today: LocalDate): String = when {
 internal fun LocalDate.spokenDate(): String = format(spokenDateFormat)
 
 @Composable
-private fun TaskScheduleSummary(task: Task, today: LocalDate, repeat: RepeatStatus?, arrangement: TaskArrangement?) {
+private fun TaskScheduleSummary(task: Task, today: LocalDate, repeat: RepeatStatus?, arrangement: TaskArrangement?, focused: Boolean) {
     val carriedDate = arrangement?.date?.takeIf { it < today }
     val scope = arrangement?.let {
         when {
             it.deferred && it.scope == task.title -> "已暂移"
             it.deferred -> it.scopeLabel(today)
-            it.scope == task.title && repeat == null && carriedDate == null -> "今日"
+            it.scope == task.title && repeat == null && carriedDate == null && !focused -> "今日"
             it.scope == task.title -> null
             else -> it.scope
         }
     }
-    if (task.expectedStart == null && task.expectedEnd == null && carriedDate == null && scope == null) return
+    if (!focused && task.expectedStart == null && task.expectedEnd == null && carriedDate == null && scope == null) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (focused) {
+            val tint = MaterialTheme.colorScheme.primary
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(Icons.Outlined.Star, null, Modifier.size(14.dp), tint = tint)
+                Text("聚焦中", style = MaterialTheme.typography.labelMedium, color = tint)
+            }
+        }
         TaskDates(task, today)
         if (carriedDate != null) {
             val tint = carriedArrangementColor
@@ -1208,7 +1345,7 @@ internal fun TaskProgressBar(title: String, percent: Int, modifier: Modifier = M
     val fill by animateFloatAsState(percent / 100f, tween(320))
     LinearProgressIndicator(
         progress = { fill },
-        modifier = modifier.height(5.dp).taskProgressSemantics(title, percent),
+        modifier = modifier.height(6.dp).taskProgressSemantics(title, percent),
         trackColor = colors.primary.copy(alpha = 0.15f),
         strokeCap = StrokeCap.Round,
         gapSize = 0.dp,
@@ -1229,7 +1366,8 @@ internal fun TaskProgressRow(title: String, percent: Int, modifier: Modifier = M
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TaskProgressBar(title, percent, Modifier.weight(1f))
-            Text("$percent%", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium)
+            Text("$percent%", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
         control()
     }

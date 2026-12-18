@@ -1,5 +1,6 @@
 package com.pace.app.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
@@ -56,6 +57,7 @@ internal fun reminderSection(
 internal fun LazyListScope.reminderItems(section: ReminderSection, state: TodayUiState, open: (Task) -> Unit) {
     if (section.total == 0) return
     item(key = "reminders") {
+        val angle by animateFloatAsState(if (section.expanded) 0f else -90f)
         TaskSectionHeading(if (section.today) "今日提醒" else "提醒", section.total,
             modifier = Modifier.heightIn(min = 48.dp).clip(controlShape)
                 .clickable(role = Role.Button) { section.expanded = !section.expanded }
@@ -67,7 +69,7 @@ internal fun LazyListScope.reminderItems(section: ReminderSection, state: TodayU
                         color = MaterialTheme.colorScheme.primary)
                 }
                 Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.padding(end = 12.dp)
-                    .rotate(if (section.expanded) 0f else -90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    .rotate(angle), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             })
         if (section.expanded && section.upcoming.isNotEmpty()) NotificationAccessHint()
     }
@@ -77,7 +79,7 @@ internal fun LazyListScope.reminderItems(section: ReminderSection, state: TodayU
             val task = state.plan.tree[item.taskId] ?: return@items
             val colors = MaterialTheme.colorScheme
             val muted = colors.onSurfaceVariant
-            Row(Modifier.fillMaxWidth().clip(controlShape).clickable(role = Role.Button) { open(task) }
+            Row(Modifier.animateItem().fillMaxWidth().clip(controlShape).clickable(role = Role.Button) { open(task) }
                 .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column {
