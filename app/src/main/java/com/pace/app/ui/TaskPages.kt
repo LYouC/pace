@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -105,6 +106,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -130,6 +133,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import com.pace.app.R
 import com.pace.app.data.Energy
@@ -214,6 +218,7 @@ internal fun TodayPage(
     val plan = state.plan
     val tree = plan.tree
     val drag = remember(state.date) { TodayDrag() }
+    val targets = remember(state.date) { TaskPressTargets() }
     val manageable = remember(plan) { plan.pendingGroups.map(TodayGroup::root).mapTo(hashSetOf(), Task::id) }
     val selectedIds = management.selected.filter { it in manageable }
     LaunchedEffect(manageable, state.loaded, state.loadFailed) {
@@ -250,7 +255,7 @@ internal fun TodayPage(
     RestoreListFocus(list, returnTarget, returnFocus, returnView, onFocusRestored)
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().todayDragLayer(drag, list, onTodayAction),
+        modifier = Modifier.fillMaxSize().todayDragLayer(drag, list).taskPressLayer(targets, drag, onTodayAction),
         userScrollEnabled = drag.action == null,
         contentPadding = pagePadding,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -297,7 +302,7 @@ internal fun TodayPage(
                     group, plan, tree, onOpen, onToggle, onTodayAction, onMoveToToday, onProgress,
                     state, onRepeatAction,
                     selected = if (managing) selectedIds else null,
-                    drag = drag,
+                    targets = targets,
                     dropHighlighted = highlighted,
                     focusTaskId = returnTarget?.taskId,
                     modifier = returnModifier,
@@ -335,6 +340,7 @@ internal fun TodayPage(
                 focusTaskId = returnTarget?.taskId,
                 modifier = returnModifier,
                 cardModifier = Modifier.animateItem(),
+                targets = targets,
                 onDelete = { deletion.request(listOf(it.id)) },
                 onShowHistory = { repeatHistoryTaskId = it.id },
             )
@@ -358,7 +364,7 @@ internal fun TodayPage(
                 TodayTaskCard(
                     group, plan, tree, onOpen, onToggle, onTodayAction, onMoveToToday, onProgress,
                     state, onRepeatAction,
-                    drag = drag,
+                    targets = targets,
                     dropHighlighted = highlighted,
                     focusTaskId = returnTarget?.taskId,
                     modifier = returnModifier,
@@ -390,7 +396,7 @@ private fun TodayTaskCard(
     modifier: Modifier,
     cardModifier: Modifier = Modifier,
     selected: List<String>? = null,
-    drag: TodayDrag? = null,
+    targets: TaskPressTargets,
     dropHighlighted: Boolean = false,
     onSelect: (Task, Boolean) -> Unit = { _, _ -> },
     onDelete: (Task) -> Unit,
@@ -407,9 +413,6 @@ private fun TodayTaskCard(
                 val task = row.task
                 val action = plan.actions(task).firstOrNull { it == TodayAction.Enqueue || it == TodayAction.Defer }
                 val canDrag = action == TodayAction.Enqueue || action == TodayAction.Defer && plan.willShowInRecent(task)
-                val dragHandle = if (drag != null && action != null && canDrag && selected == null) {
-                    Modifier.todayDragHandle(drag, task, action)
-                } else Modifier
                 TaskCardItem(
                     row, plan.date, onOpen, onToggle, tree, plan, onTodayAction, onMoveToToday, onProgress,
                     state.repeating[task.id], onRepeatAction, onShowHistory,
@@ -420,7 +423,9 @@ private fun TodayTaskCard(
                     focusedGroup = focusedGroup,
                     onToggleSteps = { collapsed = !collapsed },
                     compactCompleted = group.root.done,
-                    titleModifier = if (task.id == focusTaskId) dragHandle.then(modifier) else dragHandle,
+                    targets = targets,
+                    dragAction = action.takeIf { canDrag },
+                    titleModifier = if (task.id == focusTaskId) modifier else Modifier,
                 )
             }
         }
@@ -464,6 +469,7 @@ internal fun TaskListPage(
     onFocusRestored: () -> Unit = {},
 ) {
     val tasks = state.tasks
+    val targets = remember(state.date) { TaskPressTargets() }
     var query by rememberSaveable { mutableStateOf("") }
     var importance by rememberSaveable { mutableStateOf(ImportanceFilter.All) }
     var completion by rememberSaveable { mutableStateOf(CompletionFilter.All) }
@@ -519,7 +525,7 @@ internal fun TaskListPage(
     RestoreListFocus(list, returnTarget, returnFocus, returnView, onFocusRestored)
     LazyColumn(
         state = list,
-        modifier = modifier.fillMaxSize().imePadding(),
+        modifier = modifier.fillMaxSize().imePadding().taskPressLayer(targets),
         contentPadding = pagePadding,
     ) {
         item {
@@ -593,6 +599,7 @@ internal fun TaskListPage(
                 tree, plan, onTodayAction, onMoveToToday, onProgress,
                 state.repeating[task.id], onRepeatAction, { repeatHistoryTaskId = it.id },
                 first = first, last = last,
+                targets = targets,
                 modifier = Modifier.animateItem().padding(top = if (first) 8.dp else 0.dp),
                 onDelete = if (managing) null else { { deletion.request(listOf(task.id)) } },
                 titleModifier = if (returnTarget?.taskId == task.id) returnModifier else Modifier,
@@ -831,6 +838,8 @@ private fun TaskCardItem(
     first: Boolean,
     last: Boolean,
     onDelete: (() -> Unit)?,
+    targets: TaskPressTargets,
+    dragAction: TodayAction? = null,
     modifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier,
     highlighted: Boolean = false,
@@ -873,6 +882,15 @@ private fun TaskCardItem(
     val verticalPadding = if (isStep) 2.dp else ((TaskStatusTargetSize - titleHeight) / 2).coerceAtLeast(4.dp)
     val lineArrangement = Arrangement.spacedBy(if (isStep) 0.dp else taskCardLineSpacing, Alignment.CenterVertically)
     val branchColor = if (focusedGroup) focusOutline else colors.outlineVariant
+    var menu by remember(today, repeat?.due, selection) { mutableStateOf(false) }
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    var buttonOrigin by remember { mutableStateOf(Offset.Zero) }
+    val titleArea = if (onDelete == null) titleModifier else {
+        titleModifier.taskPressTarget(targets, task, dragAction) {
+            touch = it - buttonOrigin
+            menu = true
+        }
+    }
     Row(
         modifier.taskCardSegment(first, last, focusedGroup, highlighted || selection == true, task.done)
             .padding(top = if (isStep && first) 6.dp else 0.dp, bottom = if (isStep && last) 6.dp else 0.dp)
@@ -917,7 +935,7 @@ private fun TaskCardItem(
         Column(Modifier.weight(1f), verticalArrangement = lineArrangement) {
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(min = if (showProgress) 0.dp else rowMinHeight)
-                    .then(titleModifier)
+                    .then(titleArea)
                     .clickable { if (selection != null) onSelect(!selection) else onOpen(task) }
                     .semantics { if (rowState != null) stateDescription = rowState }
                     .padding(top = verticalPadding, bottom = if (showProgress) 0.dp else verticalPadding),
@@ -978,78 +996,81 @@ private fun TaskCardItem(
             }
         }
         if (onDelete != null) key(today, repeat?.due) {
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.height(rowMinHeight)) {
+            Box(Modifier.onGloballyPositioned { buttonOrigin = it.positionInRoot() }) {
+                IconButton(onClick = { touch = null; menu = true }, modifier = Modifier.height(rowMinHeight)) {
                     Icon(Icons.Outlined.MoreVert, "${task.title}的更多操作", Modifier.rotate(90f),
                         tint = colors.onSurfaceVariant)
                 }
-                DropdownMenu(menu, onDismissRequest = { menu = false }, shape = panelShape, containerColor = colors.surface) {
-                    DropdownMenuItem(
-                        text = { Text("编辑$kind") },
-                        leadingIcon = { DetailIcon(Icons.Outlined.Edit) },
-                        onClick = { menu = false; onOpen(task) },
-                    )
-                    if (task.canMoveToToday(today)) {
+                // Give DropdownMenu a point-sized anchor so it can flip sides near the screen edges.
+                val anchor = touch?.let { point -> Modifier.absoluteOffset { point.round() } } ?: Modifier.matchParentSize()
+                Box(anchor) {
+                    DropdownMenu(menu, onDismissRequest = { menu = false }, shape = panelShape, containerColor = colors.surface) {
                         DropdownMenuItem(
-                            text = { Text("移动到今天") },
-                            leadingIcon = { DetailIcon(Icons.Outlined.DateRange) },
-                            onClick = { menu = false; onMoveToToday(task) },
+                            text = { Text("编辑$kind") },
+                            leadingIcon = { DetailIcon(Icons.Outlined.Edit) },
+                            onClick = { menu = false; onOpen(task) },
                         )
-                    }
-                    plan.actions(task).forEach { action ->
-                        DropdownMenuItem(
-                            text = { Text(action.label(task.id == plan.focusedId, plan.willShowInRecent(task))) },
-                            leadingIcon = {
-                                val icon = when (action) {
-                                    TodayAction.Enqueue -> Icons.Outlined.Add
-                                    TodayAction.Defer -> Icons.Outlined.Close
-                                    TodayAction.Focus -> Icons.Outlined.Star
-                                    TodayAction.Earlier, TodayAction.Later -> Icons.Outlined.KeyboardArrowDown
-                                }
-                                Icon(icon, null, Modifier.size(18.dp).rotate(if (action == TodayAction.Earlier) 180f else 0f),
-                                    tint = colors.onSurfaceVariant)
-                            },
-                            onClick = {
-                                menu = false
-                                onTodayAction(task, action)
-                            },
-                        )
-                    }
-                    if (repeat != null && task.parentId == null) {
-                        if (!task.done && repeat.due == today && repeat.canAct) {
+                        if (task.canMoveToToday(today)) {
                             DropdownMenuItem(
-                                text = { Text("跳过今天") },
+                                text = { Text("移动到今天") },
                                 leadingIcon = { DetailIcon(Icons.Outlined.DateRange) },
-                                onClick = { menu = false; onRepeatAction(task, RepeatAction.Skip) },
-                            )
-                        } else if (repeat.directlySkipped && !repeat.stopped) {
-                            DropdownMenuItem(
-                                text = { Text("撤销跳过") },
-                                leadingIcon = { DetailIcon(Icons.Outlined.Refresh) },
-                                onClick = { menu = false; onRepeatAction(task, RepeatAction.UndoSkip) },
+                                onClick = { menu = false; onMoveToToday(task) },
                             )
                         }
+                        plan.actions(task).forEach { action ->
+                            DropdownMenuItem(
+                                text = { Text(action.label(task.id == plan.focusedId, plan.willShowInRecent(task))) },
+                                leadingIcon = {
+                                    val icon = when (action) {
+                                        TodayAction.Enqueue -> Icons.Outlined.Add
+                                        TodayAction.Defer -> Icons.Outlined.Close
+                                        TodayAction.Focus -> Icons.Outlined.Star
+                                        TodayAction.Earlier, TodayAction.Later -> Icons.Outlined.KeyboardArrowDown
+                                    }
+                                    Icon(icon, null, Modifier.size(18.dp).rotate(if (action == TodayAction.Earlier) 180f else 0f),
+                                        tint = colors.onSurfaceVariant)
+                                },
+                                onClick = {
+                                    menu = false
+                                    onTodayAction(task, action)
+                                },
+                            )
+                        }
+                        if (repeat != null && task.parentId == null) {
+                            if (!task.done && repeat.due == today && repeat.canAct) {
+                                DropdownMenuItem(
+                                    text = { Text("跳过今天") },
+                                    leadingIcon = { DetailIcon(Icons.Outlined.DateRange) },
+                                    onClick = { menu = false; onRepeatAction(task, RepeatAction.Skip) },
+                                )
+                            } else if (repeat.directlySkipped && !repeat.stopped) {
+                                DropdownMenuItem(
+                                    text = { Text("撤销跳过") },
+                                    leadingIcon = { DetailIcon(Icons.Outlined.Refresh) },
+                                    onClick = { menu = false; onRepeatAction(task, RepeatAction.UndoSkip) },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("查看完成记录") },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_history), null, Modifier.size(18.dp)) },
+                                onClick = { menu = false; onShowHistory(task) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (repeat.stopped) "恢复重复" else "停止重复") },
+                                leadingIcon = { DetailIcon(Icons.Outlined.Refresh) },
+                                onClick = {
+                                    menu = false
+                                    if (repeat.stopped) onRepeatAction(task, RepeatAction.Resume) else confirmStop = true
+                                },
+                            )
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         DropdownMenuItem(
-                            text = { Text("查看完成记录") },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_history), null, Modifier.size(18.dp)) },
-                            onClick = { menu = false; onShowHistory(task) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (repeat.stopped) "恢复重复" else "停止重复") },
-                            leadingIcon = { DetailIcon(Icons.Outlined.Refresh) },
-                            onClick = {
-                                menu = false
-                                if (repeat.stopped) onRepeatAction(task, RepeatAction.Resume) else confirmStop = true
-                            },
+                            text = { Text("删除$kind", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp), tint = colors.error) },
+                            onClick = { menu = false; onDelete() },
                         )
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    DropdownMenuItem(
-                        text = { Text("删除$kind", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp), tint = colors.error) },
-                        onClick = { menu = false; onDelete() },
-                    )
                 }
             }
         }

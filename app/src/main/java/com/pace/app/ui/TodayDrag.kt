@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,7 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -56,14 +55,13 @@ internal class TodayDrag {
     var pointer by mutableStateOf(Offset.Zero)
         private set
 
-    val handles = mutableMapOf<String, TodayDragHandle>()
     val regions = mutableStateMapOf<String, Pair<TodayAction, Rect>>()
     val canDrop by derivedStateOf { regions.keys.any(::over) }
 
-    fun start(handle: TodayDragHandle, local: Offset) {
+    fun start(task: Task, action: TodayAction, local: Offset) {
         pointer = local
-        action = handle.action
-        source = handle.task.id
+        this.action = action
+        source = task.id
     }
 
     fun move(local: Offset, point: Offset?) {
@@ -86,13 +84,6 @@ internal class TodayDrag {
         return region.first == action && region.second.contains(point)
     }
 
-    fun finish(release: Offset?): Boolean {
-        if (position != null) position = release
-        val accepted = regions.keys.any(::over)
-        cancel()
-        return accepted
-    }
-
     fun cancel() {
         action = null
         source = null
@@ -100,17 +91,23 @@ internal class TodayDrag {
     }
 }
 
-internal data class TodayDragHandle(val task: Task, val action: TodayAction, val bounds: Rect)
+internal class TaskPressTargets {
+    val rows = mutableMapOf<String, TaskPressTarget>()
+}
+
+internal data class TaskPressTarget(
+    val task: Task,
+    val bounds: Rect,
+    val action: TodayAction?,
+    val openMenu: (Offset) -> Unit,
+)
 
 @Composable
 internal fun Modifier.todayDragLayer(
     drag: TodayDrag,
     list: LazyListState,
-    onDrop: (Task, TodayAction) -> Unit,
 ): Modifier {
     var coordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
-    val haptics = LocalHapticFeedback.current
-    val onDropUpdated by rememberUpdatedState(onDrop)
     val edge = with(LocalDensity.current) { 64.dp.toPx() }
     val speed = with(LocalDensity.current) { 1200.dp.toPx() }
     LaunchedEffect(drag, list, drag.action, edge, speed) {
@@ -125,30 +122,59 @@ internal fun Modifier.todayDragLayer(
             if (distance != 0f) list.scrollBy(distance)
         }
     }
-    // Keep the gesture on the list so the active row can leave the viewport.
-    return this.onGloballyPositioned { coordinates = it }.pointerInput(drag) {
+    return onGloballyPositioned { coordinates = it }
+}
+
+// Keep the gesture on the list so the active row can leave the viewport during a drag.
+@Composable
+internal fun Modifier.taskPressLayer(
+    targets: TaskPressTargets,
+    drag: TodayDrag? = null,
+    onDrop: (Task, TodayAction) -> Unit = { _, _ -> },
+): Modifier {
+    var coordinates: LayoutCoordinates? by remember { mutableStateOf(null) }
+    val haptics = LocalHapticFeedback.current
+    val onDropUpdated by rememberUpdatedState(onDrop)
+    return onGloballyPositioned { coordinates = it }.pointerInput(targets, drag) {
         try {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val viewport = coordinates?.takeIf(LayoutCoordinates::isAttached) ?: return@awaitEachGesture
                 val start = viewport.localToRoot(down.position)
-                val handle = drag.handles.values.firstOrNull { it.bounds.contains(start) } ?: return@awaitEachGesture
+                val target = targets.rows.values.firstOrNull { it.bounds.contains(start) } ?: return@awaitEachGesture
                 val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                drag.start(handle, press.position)
+                val slop = viewConfiguration.touchSlop
+                if (press.id != down.id || (press.position - down.position).getDistance() > slop) return@awaitEachGesture
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                val released = drag(press.id) { change ->
+                var moved = false
+                while (true) {
+                    // Intercept release before the title's clickable opens the detail page.
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.singleOrNull() ?: break
+                    if (change.id != press.id || change.isConsumed) break
                     change.consume()
-                    drag.move(change.position, coordinates?.takeIf(LayoutCoordinates::isAttached)?.localToRoot(change.position))
+                    if (!moved && (change.position - press.position).getDistance() > slop) {
+                        moved = true
+                        if (target.action != null) drag?.start(target.task, target.action, change.position)
+                    }
+                    if (drag?.action != null) {
+                        // Starting a drag can replace the list's layout coordinates.
+                        val point = coordinates?.takeIf(LayoutCoordinates::isAttached)?.localToRoot(change.position)
+                        drag.move(change.position, point)
+                    }
+                    if (!change.pressed) {
+                        if (!moved) {
+                            target.openMenu(start)
+                        } else if (drag?.canDrop == true && target.action != null) {
+                            onDropUpdated(target.task, target.action)
+                        }
+                        break
+                    }
                 }
-                if (released) {
-                    val release = currentEvent.changes.firstOrNull { it.changedToUp() }
-                    release?.consume()
-                    val point = release?.let { coordinates?.takeIf(LayoutCoordinates::isAttached)?.localToRoot(it.position) }
-                    if (drag.finish(point)) onDropUpdated(handle.task, handle.action)
-                } else drag.cancel()
+                drag?.cancel()
             }
         } finally {
-            drag.cancel()
+            drag?.cancel()
         }
     }
 }
@@ -209,13 +235,16 @@ internal fun TodayDragHint(drag: TodayDrag) {
 }
 
 @Composable
-internal fun Modifier.todayDragHandle(
-    drag: TodayDrag,
+internal fun Modifier.taskPressTarget(
+    targets: TaskPressTargets,
     task: Task,
-    action: TodayAction,
+    action: TodayAction?,
+    openMenu: (Offset) -> Unit,
 ): Modifier {
-    DisposableEffect(drag, task.id) {
-        onDispose { drag.handles.remove(task.id) }
+    DisposableEffect(targets, task.id) {
+        onDispose { targets.rows.remove(task.id) }
     }
-    return onGloballyPositioned { drag.handles[task.id] = TodayDragHandle(task, action, it.boundsInRoot()) }
+    return onGloballyPositioned {
+        targets.rows[task.id] = TaskPressTarget(task, it.boundsInRoot(), action, openMenu)
+    }
 }

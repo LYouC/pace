@@ -7,7 +7,7 @@
 | [WorkspaceScreen.kt](WorkspaceScreen.kt) 和 [PaceTheme.kt](PaceTheme.kt) | 主导航、详情返回、模型设置入口、Agent 悬浮球和主题 |
 | [TodayViewModel.kt](TodayViewModel.kt) 和 [SkipTodayActions.kt](SkipTodayActions.kt) | 工作区投影、列表命令、跳过及限时撤销 |
 | [TodayHeader.kt](TodayHeader.kt) 和 [PaperPlane.kt](PaperPlane.kt) | 日期、星期、精力状态、与设置主题预览共用的湖景，以及空列表纸飞机插画 |
-| [TaskPages.kt](TaskPages.kt) 和 [TodayDrag.kt](TodayDrag.kt) | 今日分区、总表筛选、分支卡片、进度、跨区拖动和落点反馈 |
+| [TaskPages.kt](TaskPages.kt) 和 [TodayDrag.kt](TodayDrag.kt) | 今日分区、总表筛选、分支卡片、进度、长按菜单、跨区拖动和落点反馈 |
 | [TaskCardBranches.kt](TaskCardBranches.kt) | 今日和总表的可见任务分组、缩进和父子连线 |
 | [DetailPages.kt](DetailPages.kt) 和 [TaskDetailControls.kt](TaskDetailControls.kt) | 紧凑任务表单、日期、设置和数据说明 |
 | [TaskDetailDraft.kt](TaskDetailDraft.kt) 和 [ModelSettingsViewModel.kt](ModelSettingsViewModel.kt) | 写入回执、转屏恢复和任务草稿合并 |
@@ -32,7 +32,9 @@
 
 任务详情、列表和 Agent 调整卡共用重要性文案。没有步骤的顶层任务可以开关「显示进度」，带步骤的任务显示汇总进度。列表卡片的名称、可见摘要和进度之间使用 4 dp 行间距。没有摘要时，进度紧跟名称。通过 Agent 确认的字段写入后，列表和详情按工作区状态更新。
 
-今日首页展示日期、星期与精力状态，列表依次为「今日提醒」「待推进」「今日已完成」「近期任务」。首次使用时提供「记下一件事」入口。「待推进」与「所有任务」的列表标题右侧放管理和新增操作。可跨区的任务长按后轻微缩小，提示随手指移动，到达可放置位置时提示松开。原有菜单入口仍可用。跨天项在共享任务卡的日期行标出原排入日期。
+今日首页展示日期、星期与精力状态，列表依次为「今日提醒」「待推进」「今日已完成」「近期任务」。首次使用时提供「记下一件事」入口。「待推进」与「所有任务」的列表标题右侧放管理和新增操作。跨天项在共享任务卡的日期行标出原排入日期。
+
+两页的任务和步骤都可长按标题或摘要，收到触感反馈后原地松手，在触点附近打开「⋮」菜单，删除仍需确认。进入批量选择的行不弹菜单。长按后移动超过系统触摸阈值即取消菜单，可跨区的任务此时开始拖动，卡片轻微缩小，提示随手指移动，到达可放置位置时提示松开。
 
 「今日已完成」没有内容时隐藏，有内容时默认展开，标题显示数量。整行标题可点按切换折叠，箭头和读屏状态随之变化。最近完成的排在最前，只显示整项任务，省略步骤、日期摘要和进度。点任务名可查看详情，点勾选框可恢复可操作的任务。完成项不参与拖放和待推进批量管理。
 
