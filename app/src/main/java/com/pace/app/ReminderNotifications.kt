@@ -15,6 +15,8 @@ import com.pace.app.domain.ReminderOccurrence
 import com.pace.app.domain.WorkspaceView
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,6 +38,18 @@ internal class ReminderNotifications(private val app: PaceApplication) {
     private val notifications = app.getSystemService(NotificationManager::class.java)
     private val lock = Mutex()
     private val registered = mutableMapOf<ReminderOccurrence, Long>()
+    private val calendar = CalendarDelivery(app)
+    val calendarStatus = calendar.status
+    private var lastSync = app.startedAt
+
+    suspend fun calendars() = withContext(Dispatchers.IO) { calendar.choices() }
+
+    suspend fun selectCalendar(target: ReminderCalendar?) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            calendar.select(target)
+            synchronize(null)
+        }
+    }
 
     init {
         notifications.createNotificationChannel(NotificationChannel(Channel, "任务提醒", NotificationManager.IMPORTANCE_DEFAULT))
@@ -46,10 +60,19 @@ internal class ReminderNotifications(private val app: PaceApplication) {
     )
 
     // Only observe committed workspace changes. Re-read under the same lock used by alarm delivery.
-    suspend fun sync(fired: ReminderOccurrence? = null) = lock.withLock {
+    suspend fun sync(fired: ReminderOccurrence? = null) = withContext(Dispatchers.IO) {
+        lock.withLock { synchronize(fired) }
+    }
+
+    private suspend fun synchronize(fired: ReminderOccurrence?) {
         if (fired != null) app.workspace.settleReminders()
         val moment = app.calendar.now()
         val view = app.workspace.read(moment.toLocalDate())
+        // A write can commit just before the minute changes. Its first read may already be late.
+        val crossed = view.firstRegistrationDue(lastSync, registered.keys)
+        for (item in crossed) {
+            if (item != fired) view.tree[item.taskId]?.let { post(item, it.title) }
+        }
         if (fired != null) {
             registered.remove(fired)
             if (fired.at <= view.now && fired in view.reminderHistory && view.reminders.allows(fired)) {
@@ -57,6 +80,10 @@ internal class ReminderNotifications(private val app: PaceApplication) {
             }
         }
         schedule(view, moment.zone)
+        lastSync = view.now
+        // Calendar providers can accept alerts even when their notification app is disabled.
+        // Keep the local path independent and never wait on a provider before posting.
+        calendar.sync(view, moment.zone)
     }
 
     private fun schedule(view: WorkspaceView, zone: ZoneId) {
@@ -90,6 +117,16 @@ internal class ReminderNotifications(private val app: PaceApplication) {
             .setContentIntent(PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_IMMUTABLE))
             .build()
         notifications.notify(item.uri().toString(), 1, notification)
+    }
+}
+
+internal fun WorkspaceView.firstRegistrationDue(
+    previous: LocalDateTime,
+    scheduled: Set<ReminderOccurrence>,
+): List<ReminderOccurrence> {
+    if (previous.withSecond(0).withNano(0) == now.withSecond(0).withNano(0)) return emptyList()
+    return reminderHistory.filter {
+        it.at > previous && it.at <= now && it.at >= now.minusMinutes(1) && it !in scheduled && reminders.allows(it)
     }
 }
 

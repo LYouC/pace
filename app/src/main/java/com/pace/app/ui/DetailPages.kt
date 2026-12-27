@@ -169,6 +169,7 @@ internal fun SettingsPage(
                 SectionHeading("工作台")
                 Text("主题", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 ThemeSelector(theme, onThemeChange)
+                CalendarReminderSettings()
                 Text("明确偏好", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 OutlinedTextField(
                     value = draft,
@@ -289,6 +290,10 @@ private fun DataUsageDialog(onDismiss: () -> Unit) {
                 DataUsageSection(
                     "本机数据",
                     "任务、安排、完成记录、对话、草稿和偏好保存在此设备。手动管理任务可离线使用。",
+                )
+                DataUsageSection(
+                    "日历提醒",
+                    "选择日历后，pace 会读写自己的日程，任务标题、时间和重复规则可能随日历同步或共享。卸载或清除数据前，可在设置的「任务提醒」中停用日历提醒并确认原日程已移除。",
                 )
                 DataUsageSection(
                     "发给模型服务的内容",

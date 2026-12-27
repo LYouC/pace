@@ -56,6 +56,8 @@
 
 [NotificationAccess.kt](NotificationAccess.kt) 在手动保存新增提醒后首次请求通知权限，拒绝后提供系统设置入口。通知点击复用任务详情路由。
 
+[CalendarReminderSettings.kt](CalendarReminderSettings.kt) 在「设置 → 任务提醒」及提醒旁提供可选的日历提醒。用户主动授权后列出可写日历，选择前说明共享和双重通知的可能性，支持切换、停用和失败后重试。
+
 [ReminderEditor.kt](ReminderEditor.kt) 复用系统日期与时间选择器，随任务保存草稿。重复提醒可选择单日例外或所有后续。改期与移动到今天共用预览弹窗。
 
 [ReminderSection.kt](ReminderSection.kt) 提供两页共用的折叠栏和懒加载行。今日按时间展示所有今日提醒，所有任务将现有完成筛选分别应用于提醒时间和任务完成状态。前台在下一次提醒、跨日或时区变化时更新。

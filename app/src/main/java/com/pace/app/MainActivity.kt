@@ -12,9 +12,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pace.app.ui.TodayViewModel
 import com.pace.app.ui.WorkspaceScreen
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val notificationTarget = mutableStateOf<String?>(null)
+
+    override fun onResume() {
+        super.onResume()
+        val app = application as PaceApplication
+        app.background.launch { app.reminderNotifications.sync() }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -28,7 +35,7 @@ class MainActivity : ComponentActivity() {
 
         val pace = application as PaceApplication
         val todayFactory = viewModelFactory {
-            initializer { TodayViewModel(pace.workspace, pace.calendar) }
+            initializer { TodayViewModel(pace.workspace, pace.calendar) { pace.reminderNotifications.sync() } }
         }
         setContent {
             WorkspaceScreen(

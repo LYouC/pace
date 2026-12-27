@@ -42,6 +42,7 @@ internal data class TodayUiState(
 internal class TodayViewModel(
     private val workspace: Workspace,
     private val calendar: WorkspaceCalendar,
+    private val afterSave: suspend () -> Unit = {},
 ) : ViewModel() {
     private val localDateAndZone = MutableStateFlow(calendar.now())
     val todayManagement = TaskManagement()
@@ -57,7 +58,9 @@ internal class TodayViewModel(
             localDateAndZone.value.let { TodayUiState(WorkspaceView.empty(it.toLocalDate()), it.zone) },
         )
 
-    suspend fun editTask(edit: TaskEdit) = workspace.editTask(edit)
+    suspend fun editTask(edit: TaskEdit) = workspace.editTask(edit).also {
+        if (it == TaskResult.Saved) afterSave()
+    }
     suspend fun moveToToday(task: TaskReference, date: LocalDate, move: Boolean) = workspace.moveToToday(task, date, move)
     suspend fun setCompleted(task: TaskReference, done: Boolean, due: LocalDate?) =
         workspace.setTaskCompleted(task, done, due)

@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pace.app.PaceApplication
 import androidx.core.content.edit
 import com.pace.app.notificationsAllowed
 
@@ -25,7 +27,9 @@ internal fun rememberNotificationRequest(): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     return {
         val prefs = context.getSharedPreferences("workbench", Context.MODE_PRIVATE)
-        if (!context.notificationsAllowed() && !prefs.getBoolean("askedForNotifications", false)) {
+        val status = (context.applicationContext as? PaceApplication)?.reminderNotifications?.calendarStatus?.value
+        if ((status?.calendar == null || status.error != null) &&
+            !context.notificationsAllowed() && !prefs.getBoolean("askedForNotifications", false)) {
             prefs.edit { putBoolean("askedForNotifications", true) }
             launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -35,6 +39,10 @@ internal fun rememberNotificationRequest(): () -> Unit {
 @Composable
 internal fun NotificationAccessHint() {
     val context = LocalContext.current
+    val app = context.applicationContext as? PaceApplication ?: return
+    val status by app.reminderNotifications.calendarStatus.collectAsStateWithLifecycle()
+    CalendarReminderSettings(compact = true)
+    if (status.calendar != null && status.error == null) return
     var allowed by remember { mutableStateOf(context.notificationsAllowed()) }
     LifecycleResumeEffect(context) {
         allowed = context.notificationsAllowed()

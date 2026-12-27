@@ -57,4 +57,8 @@ GitHub 运行器用 Gradle 初始化脚本指定 Maven Central、Google Maven �
 
 ## 本地提醒
 
-[ReminderNotifications.kt](src/main/java/com/pace/app/ReminderNotifications.kt) 通过普通 AlarmManager 定时和非导出接收器发送「任务提醒」。仅需要通知权限，不常驻后台，不申请精确闹钟或开机权限。通知可能受系统节电策略延迟，重启后下次打开应用重排未来提醒。点击通知进入任务详情。隔离设备运行 ReminderNotificationTest 核对注册、改时和取消。
+[ReminderNotifications.kt](src/main/java/com/pace/app/ReminderNotifications.kt) 默认通过普通 AlarmManager 定时和非导出接收器发送「任务提醒」。点击 pace 通知进入任务详情。系统可能延迟提醒，强行停止会撤销本应用定时。
+
+在「设置 → 任务提醒」授权并选择可写日历，可同时由手机日历提醒。请先确认所选日历能独立发通知。两边开启时可能有两条通知。任务标题、时间与重复规则可能随所选日历同步或共享。请在 pace 修改，卸载前先停用日历提醒并确认日程已清理。撤销权限时旧日程可能留在日历中，恢复权限后回到应用重试。
+
+[CalendarDelivery.kt](src/main/java/com/pace/app/CalendarDelivery.kt) 管理选择、权限与错误状态。[CalendarStore.kt](src/main/java/com/pace/app/CalendarStore.kt) 按本次安装标记核对日程及提醒，批量写入后回读。可在隔离设备授予日历读写和通知权限，运行 CalendarStoreTest、ReminderNotificationTest，再用可独立通知的日历验证强停 pace 后的真实通知。日程写入和广播触发都不能单独证明通知已经发出。

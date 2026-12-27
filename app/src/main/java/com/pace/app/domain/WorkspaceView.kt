@@ -8,6 +8,7 @@ internal class WorkspaceView(
     val now: java.time.LocalDateTime = date.atStartOfDay(),
 ) {
     val reminders = ReminderPlan(snapshot, now)
+    fun calendarReminders() = snapshot.calendarReminders(now)
     val reminderHistory by lazy { reminders.settle().history.sortedByDescending { it.at } }
 
     companion object {
