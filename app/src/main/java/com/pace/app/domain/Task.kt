@@ -51,6 +51,7 @@ internal data class TaskEdit(
     val stepIds: List<String>? = null,
     val expectedRepeatProgress: Int? = null,
     val reminders: List<Reminder>? = null,
+    val enqueueOnCreate: Boolean = false,
 )
 
 internal enum class TaskError {

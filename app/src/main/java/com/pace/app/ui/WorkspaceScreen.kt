@@ -134,7 +134,7 @@ private enum class MainPage(val route: String, val title: String, val icon: Imag
     Settings("settings", "设置", Icons.Outlined.Settings),
 }
 
-private const val NewTask = "new-task"
+private const val NewTask = "new-task/{pending}"
 private const val TaskDetails = "task/{id}"
 private const val TaskDraftVersion = "task-draft-version"
 
@@ -256,9 +256,9 @@ private fun WorkspaceContent(
     fun pathToTask(id: String): List<String> = arrayListOf(id).apply {
         state.plan.tree[id]?.let { addAll(state.plan.tree.ancestorsOf(it).map(Task::id)) }
     }
-    val openNewTask: () -> Unit = {
+    fun openNewTask(pending: Boolean) {
         leaveTaskManagement()
-        nav.navigate(NewTask)
+        nav.navigate("new-task/$pending")
     }
     val openTask: (Task) -> Unit = {
         leaveTaskManagement()
@@ -434,7 +434,7 @@ private fun WorkspaceContent(
                 ) {
                     composable(MainPage.Today.route) {
                         TodayPage(
-                            state, energy, onEnergyChange, openNewTask, openTask,
+                            state, energy, onEnergyChange, ::openNewTask, openTask,
                             { task, done -> toggleTask(task, done) }, { deleteTasks(todayManagement, it) }, taskAction, ::moveTaskToToday,
                             { task, progress -> changeProgress(task, progress) }, repeatAction, requestSkip,
                             todayManagement, list = todayList,
@@ -444,7 +444,7 @@ private fun WorkspaceContent(
                     }
                     composable(MainPage.Tasks.route) {
                         TaskListPage(
-                            state, openNewTask, openTask, ::toggleTask, { deleteTasks(taskListManagement, it) }, taskAction, ::moveTaskToToday,
+                            state, { openNewTask(pending = false) }, openTask, ::toggleTask, { deleteTasks(taskListManagement, it) }, taskAction, ::moveTaskToToday,
                             ::changeProgress, repeatAction, taskListManagement, list = taskList,
                             modifier = Modifier.consumeWindowInsets(padding),
                             restoreTaskPath = restoreTask.takeIf { currentPage == MainPage.Tasks }.orEmpty(),
@@ -460,12 +460,13 @@ private fun WorkspaceContent(
                             showModelSettings = true
                         }
                     }
-                    composable(NewTask) { destination ->
+                    composable(NewTask, arguments = listOf(navArgument("pending") { type = NavType.BoolType })) { destination ->
                         val returnFromNewTask: () -> Unit = {
                             if (nav.currentBackStackEntry == destination) back()
                         }
                         TaskDetailsPage(
                             null, emptyList(), returnFromNewTask, openTask, editTask, today = state.date, now = state.workspace.now,
+                            enqueueOnCreate = destination.arguments!!.getBoolean("pending"),
                             modifier = Modifier.consumeWindowInsets(padding),
                         )
                     }

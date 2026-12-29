@@ -102,7 +102,13 @@ internal fun WorkspaceSnapshot.edit(
     } else repeatEvents
     val completedId = if (repeatDue == null && edit.progress == 4) edit.task?.id ?: edit.newTaskId else null
     val next = withTaskChanges(updatedTasks, completedId, date).copy(repeatEvents = events)
-    val editedId = edit.task?.id ?: return next
+    if (edit.task == null) {
+        if (!edit.enqueueOnCreate || tasks.any { it.id == edit.newTaskId }) return next
+        val created = updatedTasks.first { it.id == edit.newTaskId }
+        if (created.done || created.repeatSchedule != null) return next
+        return next.changeToday(created.reference, date, date, TodayAction.Enqueue)
+    }
+    val editedId = edit.task.id
     return if (tasks.none { it.parentId == editedId } && updatedTasks.any { it.parentId == editedId }) {
         next.resetManualRoundProgress(editedId, date)
     } else next

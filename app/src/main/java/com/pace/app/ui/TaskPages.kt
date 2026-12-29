@@ -199,7 +199,7 @@ internal fun TodayPage(
     state: TodayUiState,
     energy: Energy?,
     onEnergyChange: (Energy?) -> Unit,
-    onNew: () -> Unit,
+    onNew: (pending: Boolean) -> Unit,
     onOpen: (Task) -> Unit,
     onToggle: (Task, Boolean) -> Unit,
     onDelete: (List<TaskDeletionRequest>) -> Unit,
@@ -268,7 +268,7 @@ internal fun TodayPage(
                     "待推进", plan.pendingGroups.size,
                     modifier = (if (returnTarget?.key == "pending-heading") returnModifier else Modifier).focusable(),
                     management = management,
-                    onNew = onNew.takeIf { state.tasks.isNotEmpty() && !state.loadFailed },
+                    onNew = if (state.tasks.isNotEmpty() && !state.loadFailed) ({ onNew(true) }) else null,
                 )
             }
         }
@@ -277,7 +277,7 @@ internal fun TodayPage(
                 when {
                     !state.loaded -> Text("正在读取任务")
                     state.loadFailed -> Text("无法读取本机任务", color = MaterialTheme.colorScheme.error)
-                    state.tasks.isEmpty() -> EmptyPanel("给今天一个开始", action = "记下一件事", onAction = onNew,
+                    state.tasks.isEmpty() -> EmptyPanel("给今天一个开始", action = "记下一件事", onAction = { onNew(false) },
                         hint = "建好任务后，在更多菜单中加入待推进。")
                     else -> TodayDropRegion(drag, "pending-empty", TodayAction.Enqueue) {
                         QuietRow("暂无待推进任务")

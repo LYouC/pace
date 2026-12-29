@@ -9,6 +9,7 @@ import com.pace.app.domain.RepeatPlan
 import com.pace.app.domain.RepeatRule
 import com.pace.app.domain.RepeatSchedule
 import com.pace.app.domain.Task
+import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TaskTree
@@ -25,6 +26,57 @@ import org.junit.Test
 
 class TodayPlanTest {
     private val date = LocalDate.of(2026, 12, 3)
+
+    @Test
+    fun pendingCreationAppendsOnlyTheRootAndRetryKeepsItsPosition() = runBlocking {
+        val first = Task("first", "准备资料")
+        val entry = Arrangement(date, first.id, 3, first.title, focused = true)
+        val workspace = InMemoryWorkspace(WorkspaceSnapshot(listOf(first), arrangements = listOf(entry))) { date }
+        val edit = TaskEdit(null, "写报告", "", null, date, date, listOf("列提纲"), enqueueOnCreate = true)
+
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit))
+        val saved = workspace.readSnapshot()
+        assertEquals(listOf(entry, Arrangement(date, edit.newTaskId, 4, edit.title)), saved.arrangements)
+        val plan = workspace.operations.read(date).plan
+        assertEquals(listOf(first.id, edit.newTaskId), plan.pendingGroups.map { it.root.id })
+        assertTrue(plan.recentGroups.isEmpty())
+        assertEquals(edit.newTaskId, saved.tasks.single { it.title == "列提纲" }.parentId)
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit))
+        assertEquals(saved, workspace.readSnapshot())
+    }
+
+    @Test
+    fun pendingCreationRespectsEditedDatesAndNormalCreationDoesNotEnqueue() = runBlocking {
+        val workspace = InMemoryWorkspace { date }
+        val normal = TaskEdit(null, "普通任务", "", null, date, date, emptyList())
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(normal))
+        val tomorrow = date.plusDays(1)
+        val pending = TaskEdit(null, "整理资料", "", null, tomorrow, null, emptyList(), enqueueOnCreate = true)
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(pending))
+        val plan = workspace.operations.read(date).plan
+        assertEquals(normal.newTaskId, plan.recentGroups.single().root.id)
+        val task = plan.pendingGroups.single().root
+        assertEquals(tomorrow, task.expectedStart)
+        assertNull(task.expectedEnd)
+        assertEquals(date, plan.arrangement(task)?.date)
+    }
+
+    @Test
+    fun pendingCreationLeavesInvalidCompletedAndRepeatingTasksOutOfTheStoredQueue() = runBlocking {
+        val workspace = InMemoryWorkspace { date }
+        val edit = TaskEdit(null, "整理资料", "", null, date, date, emptyList(), enqueueOnCreate = true)
+        assertEquals(TaskResult.Failed(TaskError.InvalidDates),
+            workspace.operations.editTask(edit.copy(expectedEnd = date.minusDays(1))))
+        assertEquals(WorkspaceSnapshot(), workspace.readSnapshot())
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(edit.copy(progress = 4)))
+        val daily = TaskEdit(null, "读书", "", null, null, null, emptyList(),
+            repeatRule = RepeatRule(RepeatFrequency.Daily), enqueueOnCreate = true)
+        assertEquals(TaskResult.Saved, workspace.operations.editTask(daily))
+        assertTrue(workspace.readSnapshot().arrangements.isEmpty())
+        val plan = workspace.operations.read(date).plan
+        assertEquals(edit.newTaskId, plan.completedGroups.single().root.id)
+        assertEquals(daily.newTaskId, plan.pendingGroups.single().root.id)
+    }
 
     @Test
     fun moveToTodayShiftsBothDatesAcrossLeapDayAndKeepsTheOriginalQueueEntry() = runBlocking {

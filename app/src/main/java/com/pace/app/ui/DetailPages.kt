@@ -346,13 +346,15 @@ internal fun TaskDetailsPage(
     onAction: (suspend (TaskReference, DetailAction, LocalDate?, List<TaskReference>?) -> DetailActionResult)? = null,
     formWrite: TaskFormWriteViewModel = viewModel(),
     now: LocalDateTime = LocalDateTime.now(),
+    enqueueOnCreate: Boolean = false,
 ) {
     var baseFields by rememberSaveable(task?.id, stateSaver = TaskDetailFieldsSaver) { mutableStateOf(task.detailFields()) }
     var name by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
     var description by rememberSaveable(task?.id) { mutableStateOf(task?.description.orEmpty()) }
     var importance by rememberSaveable(task?.id) { mutableStateOf(task?.importance) }
-    var start by rememberSaveable(task?.id) { mutableStateOf(task?.expectedStart?.toString()) }
-    var end by rememberSaveable(task?.id) { mutableStateOf(task?.expectedEnd?.toString()) }
+    val defaultDate = today.takeIf { enqueueOnCreate }
+    var start by rememberSaveable(task?.id) { mutableStateOf((task?.expectedStart ?: defaultDate)?.toString()) }
+    var end by rememberSaveable(task?.id) { mutableStateOf((task?.expectedEnd ?: defaultDate)?.toString()) }
     var newSteps by rememberSaveable(task?.id) { mutableStateOf<List<String>>(arrayListOf()) }
     val canAddSteps = task?.parentId == null
     val stepDrafts = if (canAddSteps) newSteps else emptyList()
@@ -804,6 +806,7 @@ internal fun TaskDetailsPage(
                         expectedEnd = end?.let(LocalDate::parse).takeIf { rule == null },
                         steps = stepDrafts.toList(),
                         newTaskId = newTaskId,
+                        enqueueOnCreate = enqueueOnCreate,
                         showProgress = showProgress,
                         progress = progress.takeIf {
                             it != savedProgress && steps.isEmpty() && stepDrafts.none(String::isNotBlank) && rule == originalRule
