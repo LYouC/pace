@@ -4,11 +4,12 @@
 
 | 影响范围 | JVM | API 37 与人工复核 |
 | --- | --- | --- |
-| 任务与步骤、日期、轮次 | TaskTreeTest、TodayPlanTest、RepeatPlanTest、DeviceCalendarTest | RoomAcceptanceTest、TaskMenuTest |
+| 包迁移、公共依赖 | PackageBoundaryTest 检查主源码包路径与显式依赖 | 结合受影响的业务用例 |
+| 任务与步骤、日期、轮次 | TaskTreeTest、TodayPlanTest、RepeatPlanTest、WorkspaceInitialStateTest、DeviceCalendarTest | RoomAcceptanceTest、TaskMenuTest |
 | 详情、展示和主题 | TaskDetailDraftTest、TaskPresentationTest | 受影响页面的浅深主题、窄屏、大字号、键盘与 TalkBack |
-| 提醒 | ReminderTest、CalendarReminderTest | CalendarStoreTest、ReminderNotificationTest |
+| 提醒 | ReminderTest、CalendarReminderTest | CalendarStoreTest、ReminderNotificationTest。隔离模拟器先授予日历读写权限，核对 CalendarStoreTest 没有跳过 |
 | 入口、更新 | GitHubUpdatesTest | HiddenSceneTest、AppUpdateTest、PreferencesTest |
-| Agent 及其模型传输改动 | AgentProtocolTest | AgentRecoveryTest、ReplyMarkdownTest、ConversationLayoutTest |
+| Agent 及其模型传输改动 | AgentProtocolTest、FakeModelTransportTest | AgentRecoveryTest、ReplyMarkdownTest、ConversationLayoutTest |
 
 仅修改文档时检查路径和指令。公共能力变更要核对实际调用方。仅改动 Agent 模块时运行 Agent 测试。真实服务用例需明确开启，默认跳过。涉及整个工程及 Agent 的迁移，先测基线，再运行 Debug、Release、测试 APK、Lint、全量离线 JVM 与设备测试。记录失败、跳过和未覆盖的检查，不能用编译通过替代运行结果。
 

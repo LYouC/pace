@@ -14,10 +14,8 @@
 | --- | --- |
 | 启动、装配、构建与发布 | [应用](app/README.md) |
 | 主题、组件、设备时间、全局偏好和模型服务 | [公共能力](app/src/main/java/com/pace/app/core/README.md) |
-| 任务页面、设置、隐境 | [界面](app/src/main/java/com/pace/app/ui/README.md) |
-| 任务、步骤、日期与提醒规则 | [领域](app/src/main/java/com/pace/app/domain/README.md) |
-| 工作区、会话和任务偏好 | [数据](app/src/main/java/com/pace/app/data/README.md) |
-| 任务对话、模型协议、工具和授权 | [Agent](app/src/main/java/com/pace/app/agent/README.md) |
+| 隐境、全局设置、更新、顶层导航 | [应用外层](app/src/main/java/com/pace/app/shell/README.md) |
+| 任务 UI、规则、Room、提醒、任务 Agent | [任务索引](app/src/main/java/com/pace/app/feature/task/README.md) 和 [局部规则](app/src/main/java/com/pace/app/feature/task/AGENTS.md) |
 
 ## 约束
 
@@ -33,7 +31,6 @@
 - 完成后直接提交，无需另行确认。用户明确要求暂缓时按其要求执行。按任务目标与修改内容暂存本项改动，提交前核对暂存差异。仅在用户明确要求时推送。
 - 提交信息用中文。首行采用 `type(scope): 简述`，不超过 72 个字符。空一行后写 `【需求/背景】`，交代为什么改，再写 `【实现方式】`，说明实际行为、涉及的模块或文件及关键改动。按需补充验证结果、影响、已知限制和关联任务号。提交后汇报提交号、文件范围和验证结果。
 
-## ui要求
+## UI 要求
 
-ui设计必须简洁优雅有美感，不能为了堆砌功能不考虑布局。
-交互设计必须简单、易于使用，不能为了有某个功能，就把交互设计做得很麻烦。必须更侧重考虑UI和交互，而不是想着这个功能可以加什么各种属性之类的。太多不必要的内容只会让人反感。
+界面简洁、美观，优先考虑布局和操作路径。减少输入步骤，不为展示功能堆叠属性和控件。

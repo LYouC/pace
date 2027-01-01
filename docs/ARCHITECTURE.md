@@ -14,11 +14,13 @@ pace 是本地优先的原生 Android 应用，运行基线为 Android 17（API 
 
 SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版本见 [Gradle 版本目录](../gradle/libs.versions.toml)。
 
-## 包迁移目标
+## 包结构与依赖方向
 
 保留单个 `:app` 和手动装配。根入口只接线，`shell` 管理启动与应用级界面，`feature/task` 管理任务工作区，`core` 提供无业务依赖的公共能力。应用外层可组合功能，公共代码不能反向引用任务或应用入口。功能间通过装配层传递明确的操作，不能直接访问对方数据库。组件按实际复用需求提取，任务展示规则留在任务模块。
 
-迁移不改变 Android 组件身份、提醒 URI、Room 表结构、偏好键和凭据别名。当前已落地的入口以 [模块索引](../AGENTS.md) 为准。
+按 [应用外层](../app/src/main/java/com/pace/app/shell/README.md)、[任务](../app/src/main/java/com/pace/app/feature/task/README.md) 和 [公共能力](../app/src/main/java/com/pace/app/core/README.md) 查找实现。PaceRoot 将设置界面和打开模型设置的操作传给工作台。任务功能不引用 shell。Android 的 MainActivity、PaceApplication、ReminderReceiver 保留原包名。提醒模块仅以 MainActivity 和 ReminderReceiver 为显式 Intent 目标，工作区、设备时间与后台作用域由装配层提供。
+
+迁移不改变 Android 组件身份、提醒 URI、Room 表结构、偏好键和凭据别名。JVM 测试 PackageBoundaryTest 核对主源码包路径、公共能力对业务的反向依赖、功能间直接导入和任务领域的平台依赖。它检查显式导入，不能代替编译期模块隔离。当前已落地的入口以 [模块索引](../AGENTS.md) 为准。
 
 ## 架构约定
 
@@ -42,7 +44,7 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 
 应用装配由 `PaceApplication` 集中完成，手动创建数据库、仓库、设备日历、设置存储与 Agent 协调器。`MainActivity` 将应用依赖接入 Compose 和 ViewModel。装配及构建入口见[应用说明](../app/README.md)。
 
-`MainActivity` 的启动 ViewModel 创建时读取工作台隐境开关。普通启动需要显示隐境时，完成手势前不挂载工作台。进入状态只随当前 Activity 的 ViewModel 保留，配置变化沿用，进程或任务重建时重新判断。提醒入口继续直达任务。
+`MainActivity` 的启动 ViewModel 创建时读取全局隐境开关。普通启动需要显示隐境时，完成手势前不挂载工作台。进入状态只随当前 Activity 的 ViewModel 保留，配置变化沿用，进程或任务重建时重新判断。提醒入口继续直达任务。
 
 - **UI** 通过 `TodayViewModel` 订阅 `Workspace` 的工作区查询并提交任务命令。今日任务和所有任务共用 `TaskCardItem` 的卡片轮廓、内容和控件，页面负责分组、拖动和筛选。
 - **领域** 的 `Workspace` 对外提供查询与写入入口，`WorkspaceView` 统一投影任务、安排与轮次。工作区命令调用 `TaskTree`、`TodayPlan` 和 `RepeatPlan`，预演在 `WorkspaceDraft` 上执行。

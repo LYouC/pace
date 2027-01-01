@@ -8,18 +8,20 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import androidx.room.Room
-import com.pace.app.agent.AgentCoordinator
-import com.pace.app.agent.FakeModelTransport
 import com.pace.app.core.model.ModelSettingsStore
 import com.pace.app.core.preferences.AppPreferences
 import com.pace.app.core.preferences.ThemeMode
 import com.pace.app.core.time.DeviceCalendar
-import com.pace.app.data.PaceDatabase
-import com.pace.app.data.ReminderMigration
-import com.pace.app.data.RoomChatStore
-import com.pace.app.data.RoomWorkspace
-import com.pace.app.data.WorkbenchPreferences
-import com.pace.app.domain.Workspace
+import com.pace.app.feature.task.agent.AgentCoordinator
+import com.pace.app.feature.task.agent.FakeModelTransport
+import com.pace.app.feature.task.data.PaceDatabase
+import com.pace.app.feature.task.data.ReminderMigration
+import com.pace.app.feature.task.data.RoomChatStore
+import com.pace.app.feature.task.data.RoomWorkspace
+import com.pace.app.feature.task.data.WorkbenchPreferences
+import com.pace.app.feature.task.domain.Workspace
+import com.pace.app.feature.task.reminder.ReminderNotifications
+import com.pace.app.feature.task.reminder.notificationsAllowed
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -41,8 +43,10 @@ class PaceApplication : Application() {
     internal val calendar by lazy { DeviceCalendar(Clock.systemUTC()) { announcedZone ?: ZoneId.systemDefault() } }
     internal val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val storage by lazy { RoomWorkspace(database, background) }
-    internal val reminderNotifications by lazy { ReminderNotifications(this) }
-    internal val startedAt = java.time.LocalDateTime.now()
+    internal val reminderNotifications by lazy {
+        ReminderNotifications(this, workspace, calendar, background, startedAt)
+    }
+    private val startedAt = java.time.LocalDateTime.now()
     internal val workspace by lazy {
         Workspace(storage, calendar::today) { calendar.now().toLocalDateTime() }
     }

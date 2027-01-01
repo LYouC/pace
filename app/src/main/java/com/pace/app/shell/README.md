@@ -1,0 +1,15 @@
+# 应用外层
+
+[LaunchState](navigation/LaunchState.kt) 处理隐境与提醒目标。[PaceRoot](navigation/PaceRoot.kt) 从应用入口接收依赖，决定何时挂载工作台，提供设置插槽和模型设置弹窗。任务内部路由交给 WorkspaceScreen。接入独立功能时在这里选择入口，避免在任务导航中嵌入其他工作区。
+
+## 入口
+
+[隐境](entrance/HiddenScene.kt) 处理试用与手势，[风景](entrance/SceneArt.kt) 负责绘制。隐境随工作台主题切换。浅色从蒲公英花心拖到太阳，深色从湖中月影拖到月亮，在目标附近松手进入。点划草地或湖水只产生风吹或涟漪效果。试用时显示操作引导，实际启动不显示文字或按钮。读屏用户可通过风景的自定义操作完成同一动作。
+
+## 设置与更新
+
+[设置页](settings/SettingsPage.kt) 组合全局开关和任务选项。[模型设置](settings/ModelSettingsPage.kt) 通过 [ViewModel](settings/ModelSettingsViewModel.kt) 测试与保存，不直接读取已保存的 Key。
+
+[GitHubUpdates](update/GitHubUpdates.kt) 查询和下载发布包。[AppUpdateSetting.kt](update/AppUpdateSetting.kt) 展示当前版本。手动检查后区分已是最新版、发现新版、网络访问失败和其他错误。下载期间在弹窗显示进度和百分比，可随时取消，下载失败可直接重试。[AppUpdateViewModel.kt](update/AppUpdateViewModel.kt) 校验安装包并保留待授权的安装信息，返回后继续安装，缓存被清理时可重新下载。
+
+验证冷启动、提醒跳转、进入全局设置与关闭模型弹窗用 HiddenSceneTest，版本比较和下载用 GitHubUpdatesTest、AppUpdateTest。
