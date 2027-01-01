@@ -15,6 +15,7 @@
 | 启动、装配、构建与发布 | [应用](app/README.md) |
 | 主题、组件、设备时间、全局偏好和模型服务 | [公共能力](app/src/main/java/com/pace/app/core/README.md) |
 | 隐境、全局设置、更新、顶层导航 | [应用外层](app/src/main/java/com/pace/app/shell/README.md) |
+| 日记、草稿、日历和问候 | [日记](app/src/main/java/com/pace/app/feature/diary/README.md) |
 | 任务 UI、规则、Room、提醒、任务 Agent | [任务索引](app/src/main/java/com/pace/app/feature/task/README.md) 和 [局部规则](app/src/main/java/com/pace/app/feature/task/AGENTS.md) |
 
 ## 约束
