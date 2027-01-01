@@ -235,6 +235,7 @@ internal fun SettingsPage(
                 }
             }
         }
+        AppUpdateSetting()
         TextButton(onClick = {
             focus.clearFocus()
             showDataUsage = true
@@ -295,6 +296,10 @@ private fun DataUsageDialog(onDismiss: () -> Unit) {
                 DataUsageSection(
                     "日历提醒",
                     "选择日历后，pace 会读写自己的日程，任务标题、时间和重复规则可能随日历同步或共享。卸载或清除数据前，可在设置的「任务提醒」中停用日历提醒并确认原日程已移除。",
+                )
+                DataUsageSection(
+                    "检查更新",
+                    "点按检查更新或下载新版时，pace 会访问 GitHub，不会发送任务、对话或模型凭据。",
                 )
                 DataUsageSection(
                     "发给模型服务的内容",

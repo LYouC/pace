@@ -17,6 +17,12 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 用 `com.pace.app.ui.HiddenSceneTest` 验证启动、拖动和提醒直达详情。测试使用虚构任务，结束时删除并还原开关。
 
+## 应用内更新
+
+在设置底部点「检查更新」，通过 GitHub Releases 的 latest 接口读取 `LYouC/pace` 最新正式版。标签使用 `v主版本.次版本.修订号`，附件为 `pace.apk`。应用只在用户选择更新后下载该标签的附件。首次安装可能需要在系统设置里允许 pace 安装应用。
+
+[GitHubUpdates.kt](src/main/java/com/pace/app/GitHubUpdates.kt) 按数字比较版本，下载固定标签的附件并核对大小。用 `com.pace.app.GitHubUpdatesTest` 验证版本、下载与错误分类，用 `com.pace.app.ui.AppUpdateTest` 验证弹窗、重试、取消和授权恢复。覆盖测试使用相同发布签名、递增的安装版本号和虚构数据。Debug 包与正式包签名不同，不能相互覆盖。
+
 ## Release 签名
 
 在发布环境设置 `PACE_RELEASE_KEYSTORE`、`PACE_RELEASE_STORE_PASSWORD`、`PACE_RELEASE_KEY_ALIAS` 和 `PACE_RELEASE_KEY_PASSWORD`。密钥库路径相对于工程根目录，也可用绝对路径。配置齐备时 `:app:assembleRelease` 和 `:app:bundleRelease` 生成签名 APK 和 AAB。四项全空时生成未签名产物，缺项时报变量名。

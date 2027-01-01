@@ -1,5 +1,7 @@
 # UI
 
+设置页底部的 [AppUpdateSetting.kt](AppUpdateSetting.kt) 展示当前版本。手动检查后区分已是最新版、发现新版、网络访问失败和其他错误。下载期间在弹窗显示进度和百分比，可随时取消，下载失败可直接重试。[AppUpdateViewModel.kt](AppUpdateViewModel.kt) 校验安装包并保留待授权的安装信息，返回后继续安装，缓存被清理时可重新下载。
+
 界面通过 ViewModel 订阅工作区业务视图并提交任务命令。按已确认的需求核对页面交互和视觉表现。
 
 | 文件 | 职责 |
