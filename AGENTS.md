@@ -6,36 +6,25 @@
 
 运行基线为 Android 17。以当前项目的源码、测试和文档了解现状，按已确认的需求核对目标行为。
 
-## 文档入口
+## 按需阅读
 
-| 文档 | 用途 |
+先读 [当前计划](PLAN.md) 和 [当前断点](PROGRESS.md)。选择下表中匹配的一行，读模块 README 和直接相关的实现、测试。无需预读整棵目录。改动接口时沿调用点查到实际使用方，跨模块再读 [架构与数据流](docs/ARCHITECTURE.md)。不把其他功能的需求资料当成默认上下文。
+
+| 改动 | 首选入口 |
 | --- | --- |
-| [架构设计](docs/ARCHITECTURE.md) | 当前技术选型、分层、依赖关系和数据流 |
-| [PLAN.md](PLAN.md) | 交付范围、实施阶段和验收依据 |
-| [PROGRESS.md](PROGRESS.md) | 当前断点、验证结果和下一步，完成一项后覆盖更新 |
+| 启动、装配、构建与发布 | [应用](app/README.md) |
+| 任务页面、设置、隐境 | [界面](app/src/main/java/com/pace/app/ui/README.md) |
+| 任务、步骤、日期与提醒规则 | [领域](app/src/main/java/com/pace/app/domain/README.md) |
+| 工作区、会话、凭据与偏好 | [数据](app/src/main/java/com/pace/app/data/README.md) |
+| 任务对话、模型协议、工具和授权 | [Agent](app/src/main/java/com/pace/app/agent/README.md) |
 
-根目录的项目文档入口为 `AGENTS.md`、`PLAN.md` 和 `PROGRESS.md`。模块说明放在各自的 `README.md`，其他长期维护的文档放在 `docs/`。
+## 约束
 
-## 架构与模块
-
-应用使用 Kotlin，在单个 Gradle 模块 `:app` 中按职责分包。Compose 和 ViewModel 驱动界面，纯 Kotlin 领域规则由手动操作和 Agent 共用。Room 持久化工作区与会话，应用内 Agent 的模型调用与流式处理由 Koog 接管。
-
-| 模块 | 入口与文件索引 | 职责 |
-| --- | --- | --- |
-| 应用装配 | [app/README.md](app/README.md) | 构建与运行、应用入口、数据库和服务装配 |
-| UI | [ui/README.md](app/src/main/java/com/pace/app/ui/README.md) | Compose 页面、导航、ViewModel 和对话抽屉 |
-| 领域 | [domain/README.md](app/src/main/java/com/pace/app/domain/README.md) | 任务树、设备日期、今日安排、轮次和进度 |
-| 数据 | [data/README.md](app/src/main/java/com/pace/app/data/README.md) | 工作区和会话持久化、事务、偏好与凭据 |
-| Agent | [agent/README.md](app/src/main/java/com/pace/app/agent/README.md) | 会话运行、模型协议、工具、授权和变更预演 |
-
-用户可见文案称「步骤」。一次性任务预计日期、今日安排和重复应做日分别建模。模型 Key 由传输侧的凭据存储管理，工作区和测试使用虚构数据。
-
-## 开发约束
-
-- 开工前读计划和进度，再按上面的文档与模块入口定位设计和源码。需求不明确时，说明需要决定的行为、验收结果和推荐选项。
-- 优先复用现有框架和项目内已有实现。引入或替换 UI、Agent、持久化等核心框架前，先说明理由和影响，取得用户确认。
-- 仅在改动 Agent 模块时运行 Agent 测试。其他改动只验证受影响的功能，跳过 Agent 测试以节省 token。
-- 完成改动后同步计划、进度和受影响模块的 README。技术选型、分层或关键数据流变化时更新架构设计。提交前核对文档、代码与实际验证结果一致。
+- 单个 Gradle 模块 `:app`。优先复用 Kotlin、Compose、ViewModel、Room 和 Koog。引入或替换核心框架前先说明理由和影响，取得用户确认。需求不明确时说明行为选项、验收结果和建议。
+- 按 [验证指南](docs/TESTING.md) 选择受影响的测试。仅在改动 Agent 模块时运行 Agent 测试。测试使用虚构数据，模型 Key 由传输侧管理。
+- 用户可见文案称「步骤」。一次性任务预计日期、今日安排和重复应做日分别建模。
+- 模块 README 记录职责、关键文件、调用边界、规则和验证入口。共用规则只维护一处，其他位置链接。仅在有额外约束的子树增加 AGENTS.md。
+- 完成一项后同步受影响模块 README 和 PLAN，覆盖更新 PROGRESS，保留未结风险，历史查 Git。技术选型、分层或关键数据流变化时同步架构。提交前核对链接、代码和实际验证结果。
 
 ## Git 提交
 
