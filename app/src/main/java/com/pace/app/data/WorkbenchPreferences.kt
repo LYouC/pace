@@ -28,6 +28,14 @@ internal class WorkbenchPreferences(
     )
     val theme = _theme.asStateFlow()
 
+    private val _hiddenScene = MutableStateFlow(storage.getBoolean("hiddenScene", false))
+    val hiddenScene = _hiddenScene.asStateFlow()
+
+    fun setHiddenScene(enabled: Boolean) {
+        storage.edit { putBoolean("hiddenScene", enabled) }
+        _hiddenScene.value = enabled
+    }
+
     private val _preference = MutableStateFlow(storage.getString("preference", "").orEmpty())
     val preference = _preference.asStateFlow()
 

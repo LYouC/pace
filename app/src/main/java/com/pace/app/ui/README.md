@@ -4,6 +4,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
+| [HiddenScene.kt](HiddenScene.kt) 和 [SceneArt.kt](SceneArt.kt) | 隐境开关与试用、拖动判定、动态草甸和月夜湖景 |
 | [WorkspaceScreen.kt](WorkspaceScreen.kt) 和 [PaceTheme.kt](PaceTheme.kt) | 主导航、详情返回、模型设置入口、Agent 悬浮球和主题 |
 | [TodayViewModel.kt](TodayViewModel.kt) 和 [SkipTodayActions.kt](SkipTodayActions.kt) | 工作区投影、列表命令、跳过及限时撤销 |
 | [TodayHeader.kt](TodayHeader.kt) 和 [PaperPlane.kt](PaperPlane.kt) | 日期、星期、精力状态、与设置主题预览共用的湖景，以及空列表纸飞机插画 |
@@ -13,6 +14,8 @@
 | [TaskDetailDraft.kt](TaskDetailDraft.kt) 和 [ModelSettingsViewModel.kt](ModelSettingsViewModel.kt) | 写入回执、转屏恢复和任务草稿合并 |
 | [AgentSheet.kt](AgentSheet.kt) | 对话抽屉、草稿、历史、上下文和成组调整卡 |
 | [AssistantMarkdown.kt](AssistantMarkdown.kt) | AI 正文的 Markdown 渲染、流式增量状态和主题样式 |
+
+隐境随工作台主题切换。浅色从蒲公英花心拖到太阳，深色从湖中月影拖到月亮，在目标附近松手进入。点划草地或湖水只产生风吹或涟漪效果。试用时显示操作引导，实际启动不显示文字或按钮。读屏用户可通过风景的自定义操作完成同一动作。
 
 返回列表时恢复筛选和原任务位置。表单校验错误就近显示，写入失败保留草稿。跨区拖动与菜单共用命令。进度、逾期与轮次提供完整读屏信息。应用内数据说明涵盖本机存储、共享内容及删除入口。
 

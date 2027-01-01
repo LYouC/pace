@@ -34,6 +34,8 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 
 应用装配由 `PaceApplication` 集中完成，手动创建数据库、仓库、设备日历、设置存储与 Agent 协调器。`MainActivity` 将应用依赖接入 Compose 和 ViewModel。装配及构建入口见[应用说明](../app/README.md)。
 
+`MainActivity` 的启动 ViewModel 创建时读取工作台隐境开关。普通启动需要显示隐境时，完成手势前不挂载工作台。进入状态只随当前 Activity 的 ViewModel 保留，配置变化沿用，进程或任务重建时重新判断。提醒入口继续直达任务。
+
 - **UI** 通过 `TodayViewModel` 订阅 `Workspace` 的工作区查询并提交任务命令。今日任务和所有任务共用 `TaskCardItem` 的卡片轮廓、内容和控件，页面负责分组、拖动和筛选。
 - **领域** 的 `Workspace` 对外提供查询与写入入口，`WorkspaceView` 统一投影任务、安排与轮次。工作区命令调用 `TaskTree`、`TodayPlan` 和 `RepeatPlan`，预演在 `WorkspaceDraft` 上执行。
 - **数据** 的 `RoomWorkspace` 实现领域定义的 `WorkspaceStorage`，提供快照读取、订阅和事务写入。会话数据由 `RoomChatStore` 管理。

@@ -11,6 +11,12 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 应用使用 Room 数据库 `workspace.db`。版本 1 升级到版本 2 保留工作区和会话，不读取、迁移或删除旧 `pace.db`。偏好设置与模型凭据独立存储。用 `RoomAcceptanceTest` 核对新库写入、重开后完成顺序和撤销。
 
+## 隐境
+
+在「设置 → 工作台 → 隐境」完成试用后，下次普通启动先显示风景。从最近任务划走后重开、系统回收进程后重建都会重新显示。正常切换应用、锁屏和旋转不打断使用。通知仍可直达任务，最近任务缩略图照常显示。隐境只遮挡普通启动画面，不提供身份验证。
+
+用 `com.pace.app.ui.HiddenSceneTest` 验证启动、拖动和提醒直达详情。测试使用虚构任务，结束时删除并还原开关。
+
 ## Release 签名
 
 在发布环境设置 `PACE_RELEASE_KEYSTORE`、`PACE_RELEASE_STORE_PASSWORD`、`PACE_RELEASE_KEY_ALIAS` 和 `PACE_RELEASE_KEY_PASSWORD`。密钥库路径相对于工程根目录，也可用绝对路径。配置齐备时 `:app:assembleRelease` 和 `:app:bundleRelease` 生成签名 APK 和 AAB。四项全空时生成未签名产物，缺项时报变量名。

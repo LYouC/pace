@@ -112,16 +112,19 @@ internal fun Importance.labelColor(): Color {
 }
 
 @Composable
+internal fun ThemeMode.isDark() = when (this) {
+    ThemeMode.System -> isSystemInDarkTheme()
+    ThemeMode.Light -> false
+    ThemeMode.Dark -> true
+}
+
+@Composable
 internal fun PaceTheme(
     mode: ThemeMode,
     onDarkChange: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val dark = when (mode) {
-        ThemeMode.System -> isSystemInDarkTheme()
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-    }
+    val dark = mode.isDark()
     SideEffect { onDarkChange(dark) }
     CompositionLocalProvider(
         LocalImportanceColors provides if (dark) darkImportanceColors else lightImportanceColors,

@@ -169,6 +169,7 @@ internal fun SettingsPage(
                 SectionHeading("工作台")
                 Text("主题", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 ThemeSelector(theme, onThemeChange)
+                HiddenSceneSetting(theme.isDark())
                 CalendarReminderSettings()
                 Text("明确偏好", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 OutlinedTextField(
