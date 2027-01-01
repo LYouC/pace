@@ -93,12 +93,13 @@ internal class SceneLayout(width: Float, height: Float, dark: Boolean, density: 
 internal data class SceneTouch(val point: Offset, val time: Float)
 
 @Composable
-internal fun HiddenScene(demo: Boolean = false, onEnter: () -> Unit) {
+internal fun HiddenScene(demo: Boolean = false, onAbout: (() -> Unit)? = null, onEnter: () -> Unit) {
     val dark = LocalDarkTheme.current
     var seconds by remember { mutableFloatStateOf(0f) }
     var carried by remember { mutableStateOf<Offset?>(null) }
     val touches = remember { mutableStateListOf<SceneTouch>() }
     val enter by rememberUpdatedState(onEnter)
+    val about by rememberUpdatedState(onAbout)
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
         while (true) {
@@ -108,18 +109,25 @@ internal fun HiddenScene(demo: Boolean = false, onEnter: () -> Unit) {
     }
     Box(Modifier.fillMaxSize().semantics {
         contentDescription = if (dark) "湖上月色" else "晴风草甸"
-        customActions = listOf(CustomAccessibilityAction(if (dark) "送月影回夜空" else "送花心到太阳") {
-            enter()
-            true
-        })
+        customActions = buildList {
+            add(CustomAccessibilityAction(if (dark) "送月影回夜空" else "送花心到太阳") {
+                enter()
+                true
+            })
+            if (about != null) add(CustomAccessibilityAction(if (dark) "月落湖面" else "日照花心") {
+                about?.invoke()
+                true
+            })
+        }
     }.pointerInput(dark) {
         awaitEachGesture {
             val layout = SceneLayout(size.width.toFloat(), size.height.toFloat(), dark, density)
             val down = awaitFirstDown()
             val pickup = layout.picksUp(down.position)
+            val reverse = about != null && layout.lands(down.position)
             var last = down.position
             fun touch(point: Offset) {
-                if (pickup) carried = point
+                if (pickup || reverse) carried = point
                 if (touches.size == 10) touches.removeAt(0)
                 touches.add(SceneTouch(point, seconds))
                 last = point
@@ -132,11 +140,12 @@ internal fun HiddenScene(demo: Boolean = false, onEnter: () -> Unit) {
                     if (change.isConsumed || change.id != down.id) break
                     if (change.changedToUp()) {
                         if (pickup && layout.lands(change.position)) enter()
+                        if (reverse && layout.picksUp(change.position)) about?.invoke()
                         change.consume()
                         break
                     }
                     if ((change.position - last).getDistance() > 12.dp.toPx()) touch(change.position)
-                    if (pickup) carried = change.position
+                    if (pickup || reverse) carried = change.position
                     change.consume()
                 }
             } finally {

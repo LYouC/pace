@@ -49,7 +49,7 @@ internal abstract class DiaryDao {
     abstract fun summaries(): Flow<List<DiarySummary>>
 
     @Query("SELECT * FROM entries WHERE id = :id")
-    abstract suspend fun read(id: Long): DiaryEntry
+    abstract suspend fun read(id: Long): DiaryEntry?
 
     @Query("SELECT day, entryId FROM drafts ORDER BY day DESC, time DESC")
     abstract fun drafts(): Flow<List<DraftKey>>

@@ -7,9 +7,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import com.pace.app.feature.task.reminder.ReminderTask
 
-// Survives configuration changes only. A restored task after process death starts fresh.
+internal enum class Destination { Scene, About, Diary, Workspace }
+
+// A restored task after process death starts fresh.
 internal class LaunchState(enabled: Boolean) : ViewModel() {
-    var covered by mutableStateOf(enabled)
+    var destination by mutableStateOf(if (enabled) Destination.Scene else Destination.Workspace)
     var notificationTarget by mutableStateOf<String?>(null)
 
     fun openReminder(intent: Intent) {
@@ -18,6 +20,6 @@ internal class LaunchState(enabled: Boolean) : ViewModel() {
         if (uri.scheme != "pace" || uri.authority != "reminder" ||
             uri.pathSegments.size != 3 || uri.pathSegments.first() != id) return
         notificationTarget = id
-        covered = false
+        destination = Destination.Workspace
     }
 }

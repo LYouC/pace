@@ -2,10 +2,13 @@ package com.pace.app.shell.navigation
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -14,19 +17,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pace.app.PaceApplication
 import com.pace.app.core.designsystem.PaceTheme
+import com.pace.app.feature.diary.DiaryScreen
+import com.pace.app.feature.diary.DiaryViewModel
 import com.pace.app.feature.task.ui.LocalTaskReminders
 import com.pace.app.feature.task.ui.TodayViewModel
 import com.pace.app.feature.task.ui.WorkspaceScreen
 import com.pace.app.shell.entrance.HiddenScene
+import com.pace.app.shell.entrance.AboutPage
 import com.pace.app.shell.settings.ModelSettingsPage
 import com.pace.app.shell.settings.SettingsPage
 
 @Composable
-internal fun PaceRoot(pace: PaceApplication, launch: LaunchState, onDarkChange: (Boolean) -> Unit) {
+internal fun PaceRoot(
+    pace: PaceApplication, launch: LaunchState,
+    onDarkChange: (Boolean) -> Unit, protectContent: (Boolean) -> Unit,
+) {
     val theme by pace.preferences.theme.collectAsStateWithLifecycle()
     PaceTheme(theme, onDarkChange) {
         Box {
-            if (!launch.covered) {
+            val destination = launch.destination
+            if (destination == Destination.Workspace) {
                 val model = viewModel<TodayViewModel> {
                     TodayViewModel(pace.workspace, pace.calendar) { pace.reminderNotifications.sync() }
                 }
@@ -49,8 +59,32 @@ internal fun PaceRoot(pace: PaceApplication, launch: LaunchState, onDarkChange: 
                     ModelSettingsPage(pace.modelSettings) { showModelSettings = false }
                 }
             }
-            AnimatedVisibility(launch.covered, exit = fadeOut(tween(420))) {
-                HiddenScene { launch.covered = false }
+            if (destination == Destination.About) {
+                AboutPage(pace.calendar.today(), onBack = { launch.destination = Destination.Scene }) {
+                    launch.destination = Destination.Diary
+                }
+            }
+            if (destination == Destination.Diary) {
+                val diary = viewModel<DiaryViewModel> {
+                    DiaryViewModel(pace.diary, pace.calendar, pace.modelSettings)
+                }
+                DisposableEffect(diary) {
+                    protectContent(true)
+                    onDispose {
+                        diary.leave()
+                        protectContent(false)
+                    }
+                }
+                CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                    DiaryScreen(diary, pace.deviceTimeChanges) { launch.destination = Destination.About }
+                }
+            }
+            AnimatedVisibility(destination == Destination.Scene, enter = fadeIn(tween(180)), exit = fadeOut(tween(420))) {
+                HiddenScene(onAbout = {
+                    if (launch.destination == Destination.Scene) launch.destination = Destination.About
+                }) {
+                    if (launch.destination == Destination.Scene) launch.destination = Destination.Workspace
+                }
             }
         }
     }

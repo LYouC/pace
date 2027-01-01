@@ -2,13 +2,19 @@ package com.pace.app.shell.entrance
 
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.MainActivity
 import com.pace.app.PaceApplication
+import com.pace.app.feature.diary.DiaryEntry
+import com.pace.app.feature.diary.fullDate
+import com.pace.app.feature.diary.monthDay
+import com.pace.app.feature.diary.weekday
 import com.pace.app.feature.task.domain.DetailAction
 import com.pace.app.feature.task.domain.ReminderOccurrence
 import com.pace.app.feature.task.domain.TaskEdit
@@ -16,6 +22,8 @@ import com.pace.app.feature.task.domain.TaskResult
 import com.pace.app.feature.task.reminder.ReminderTask
 import com.pace.app.feature.task.reminder.uri
 import java.util.UUID
+import java.time.LocalTime
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertNull
@@ -59,7 +67,7 @@ class HiddenSceneTest {
         error("未找到 ${labels.joinToString()}")
     }
 
-    private fun drag(scene: AccessibilityNodeInfo, from: Float, to: Float) {
+    private fun drag(scene: AccessibilityNodeInfo, from: Float, to: Float, reverse: Boolean = false) {
         val bounds = Rect().also { scene.getBoundsInScreen(it) }
         val night = scene.contentDescription.toString() == "湖上月色"
         val down = SystemClock.uptimeMillis()
@@ -70,10 +78,168 @@ class HiddenSceneTest {
             assertTrue(automation.injectInputEvent(event, true))
             event.recycle()
         }
-        send(MotionEvent.ACTION_DOWN, if (night) 0.56f else 0.48f, from)
+        val sky = if (night) 0.56f else 0.62f
+        val light = if (night) 0.56f else 0.48f
+        send(MotionEvent.ACTION_DOWN, if (reverse) sky else light, from)
         send(MotionEvent.ACTION_MOVE, 0.55f, 0.52f)
-        send(MotionEvent.ACTION_UP, if (night) 0.56f else 0.62f, to)
+        send(MotionEvent.ACTION_UP, if (reverse) light else sky, to)
         instrumentation.waitForIdleSync()
+    }
+
+    private fun click(label: String) {
+        val target = generateSequence(await(label)) { it.parent }.first { it.isClickable }
+        assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        automation.waitForIdle(250, 5_000)
+    }
+
+    private fun tap(label: String, times: Int) {
+        val rect = Rect().also { await(label).getBoundsInScreen(it) }
+        repeat(times) {
+            val time = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, rect.exactCenterX(), rect.exactCenterY(), 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue(automation.injectInputEvent(event, true))
+                event.recycle()
+            }
+            SystemClock.sleep(50)
+        }
+    }
+
+    private fun enterDiary(checkOtherTaps: Boolean = false) {
+        drag(await("晴风草甸", "湖上月色"), 0.33f, 0.71f, reverse = true)
+        await("PACE")
+        SystemClock.sleep(480)
+        assertNull(find("写日记", "设置", "所有任务"))
+        if (checkOtherTaps) {
+            tap("PACE", 2)
+            tap("开发者", 1)
+            tap("PACE", 1)
+            SystemClock.sleep(600)
+            tap("PACE", 2)
+            assertNull(find("写日记"))
+            tap("关于 ", 1)
+        }
+        tap("PACE", 3)
+        await("写日记")
+        assertNull(find("设置", "所有任务"))
+        instrumentation.runOnMainSync {
+            assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+        }
+    }
+
+    @Test
+    fun reverseGestureTitleTapsAndCalendarReturn() = runBlocking<Unit> {
+        val day = app.calendar.today()
+        val diary = app.diary
+        val sample = DiaryEntry(day = day, time = LocalTime.of(22, 55), body = "楼下的风停了。")
+        val other = sample.copy(title = "窗台", time = LocalTime.of(16, 20), body = "薄荷冒出了两片新叶。")
+        val earlier = sample.copy(day = day.minusDays(1), body = "风吹过湖面。")
+        check(diary.draft(day, 0) == null && diary.draft(earlier.day, 0) == null)
+        val ids = listOf(sample, other, earlier).map { diary.save(it) }
+        try {
+            launch(true)
+            enterDiary(checkOtherTaps = true)
+            await(sample.body)
+            click(day.monthDay)
+            await("2 篇")
+            click("展开年历")
+            await("收起年历")
+            click("收起年历")
+            await("2 篇")
+            click(sample.body)
+            await("编辑日记")
+            click("返回")
+            await("2 篇")
+            click("返回")
+            await("换一句")
+            click("返回")
+            await("PACE")
+            click("返回")
+            await("晴风草甸", "湖上月色")
+        } finally {
+            for (id in ids) diary.delete(requireNotNull(diary.read(id)))
+        }
+    }
+
+    @Test
+    fun yearSelectsLastWrittenDayAndEmptyDateCanBeBackfilled() = runBlocking<Unit> {
+        val today = app.calendar.today()
+        val day = today.minusYears(2).withDayOfYear(12)
+        val previous = day.minusDays(1)
+        val empty = day.minusDays(2)
+        val diary = app.diary
+        val entry = DiaryEntry(day = day, time = LocalTime.of(22, 55), body = "落日沉入湖面。")
+        check(diary.draft(empty, 0) == null && diary.draft(day, 0) == null && diary.draft(previous, 0) == null)
+        val ids = listOf(entry, entry.copy(day = previous, body = "去看山。")).map { diary.save(it) }
+        try {
+            launch(true)
+            enterDiary()
+            click(today.monthDay)
+            click("展开年历")
+            click("上一年")
+            click("上一年")
+            click("${day.year}年1月，11日、12日 有日记")
+            await(entry.body)
+            click("${previous.fullDate}，${previous.weekday}，有日记")
+            await("去看山。")
+            assertNull(find(entry.body))
+            click("${empty.fullDate}，${empty.weekday}，无日记")
+            await("这一天没有写日记")
+            assertNull(find("去看山。"))
+            click("补写日记")
+            await("写下此刻的想法…")
+            click("返回")
+            await("这一天没有写日记")
+            assertNull(diary.draft(empty, 0))
+        } finally {
+            for (id in ids) diary.delete(requireNotNull(diary.read(id)))
+        }
+    }
+
+    @Test
+    fun writingSurvivesBackgroundAndSavesOnlyAfterConfirmation() = runBlocking {
+        val day = app.calendar.today()
+        val diary = app.diary
+        val sample = "车站旁的树开花了。"
+        check(diary.draft(day, 0) == null)
+        val before = diary.summaries().first().map { it.id }
+        try {
+            launch(true)
+            enterDiary()
+            click("写日记")
+            await("写下此刻的想法…")
+            automation.waitForIdle(350, 5000)
+            val input = requireNotNull(automation.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
+            assertTrue(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, sample)
+            }))
+            await("保存日记")
+            instrumentation.runOnMainSync { activity.moveTaskToBack(true) }
+            SystemClock.sleep(800)
+            automation.executeShellCommand("am start -W --activity-single-top -n com.pace.app/.MainActivity")
+                .use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+            enterDiary()
+            await("继续写 · ${day.fullDate}")
+            assertTrue(diary.summaries().first().map { it.id } == before)
+            click("写日记")
+            await("保存日记")
+            click("返回")
+            click("继续写")
+            click("保存日记")
+            await("换一句")
+            click(sample)
+            await("删除日记")
+            assertNull(diary.draft(day, 0))
+            click("删除日记")
+            click("删除")
+            await("换一句")
+            assertTrue(diary.summaries().first().map { it.id } == before)
+        } finally {
+            diary.discard(day, 0)
+            diary.summaries().first().filter { it.id !in before && it.preview == sample }
+                .forEach { diary.delete(requireNotNull(diary.read(it.id))) }
+        }
     }
 
     @Test
@@ -97,12 +263,6 @@ class HiddenSceneTest {
 
     @Test
     fun workspaceOpensGlobalSettingsAndReturnsFromModelDialog() {
-        fun click(label: String) {
-            val target = generateSequence(await(label)) { it.parent }.first { it.isClickable }
-            assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-            automation.waitForIdle(200, 5_000)
-        }
-
         launch(enabled = false)
         click("设置")
         val heading = await("工作台")
@@ -123,7 +283,10 @@ class HiddenSceneTest {
     @Test
     fun taskExtraAloneKeepsSceneUntilReminderArrives() = verifyReminder(alreadyOpen = true)
 
-    private fun verifyReminder(alreadyOpen: Boolean) = runBlocking {
+    @Test
+    fun reminderReplacesPrivatePages() = verifyReminder(alreadyOpen = true, fromDiary = true)
+
+    private fun verifyReminder(alreadyOpen: Boolean, fromDiary: Boolean = false) = runBlocking {
         val id = UUID.randomUUID().toString()
         val title = "核对车票"
         val edit = TaskEdit(null, title, "", null, null, null, emptyList(), newTaskId = id)
@@ -135,6 +298,7 @@ class HiddenSceneTest {
             if (alreadyOpen) {
                 launch(enabled = true, intent = Intent(open))
                 await("晴风草甸", "湖上月色")
+                if (fromDiary) enterDiary()
                 instrumentation.runOnMainSync { activity.startActivity(open.setData(item.uri())) }
             } else {
                 launch(enabled = true, intent = open.setData(item.uri()))
@@ -142,6 +306,11 @@ class HiddenSceneTest {
             await("任务详情")
             await(title)
             assertNull(find("晴风草甸", "湖上月色"))
+            if (fromDiary) {
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                await("设置")
+                assertNull(find("写日记", "PACE"))
+            }
         } finally {
             val task = app.workspace.read(app.calendar.today()).tree[id]!!
             app.workspace.applyDetailAction(task.reference, DetailAction.Delete, app.calendar.today(), null, emptyList())
