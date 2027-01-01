@@ -44,7 +44,7 @@ class PaceApplication : Application() {
     internal val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val storage by lazy { RoomWorkspace(database, background) }
     internal val reminderNotifications by lazy {
-        ReminderNotifications(this, workspace, calendar, background, startedAt)
+        ReminderNotifications(this, workspace, calendar, background, startedAt, workbench::consumeNotificationPrompt)
     }
     private val startedAt = java.time.LocalDateTime.now()
     internal val workspace by lazy {

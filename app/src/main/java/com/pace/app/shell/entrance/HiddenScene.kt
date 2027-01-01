@@ -26,10 +26,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pace.app.PaceApplication
+import com.pace.app.core.designsystem.LocalDarkTheme
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun HiddenSceneSetting(dark: Boolean) {
+internal fun HiddenSceneSetting() {
     val preferences = (LocalContext.current.applicationContext as? PaceApplication)?.preferences ?: return
     val enabled by preferences.hiddenScene.collectAsStateWithLifecycle()
     var practice by rememberSaveable { mutableStateOf(false) }
@@ -53,7 +54,7 @@ internal fun HiddenSceneSetting(dark: Boolean) {
         ) {
             BoxWithConstraints {
                 val wide = maxWidth > maxHeight
-                HiddenScene(dark, demo = true) {
+                HiddenScene(demo = true) {
                     preferences.setHiddenScene(true)
                     practice = false
                 }
@@ -67,7 +68,7 @@ internal fun HiddenSceneSetting(dark: Boolean) {
                     Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f, fill = false)) {
-                            Text(if (dark) "月影拖向月亮，花心拖向太阳" else "花心拖向太阳，月影拖向月亮",
+                            Text(if (LocalDarkTheme.current) "月影拖向月亮，花心拖向太阳" else "花心拖向太阳，月影拖向月亮",
                                 style = MaterialTheme.typography.titleSmall.copy(lineBreak = LineBreak.Heading))
                             Text("松手开启隐境。通知和最近任务仍可见。",
                                 style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading))
@@ -92,7 +93,8 @@ internal class SceneLayout(width: Float, height: Float, dark: Boolean, density: 
 internal data class SceneTouch(val point: Offset, val time: Float)
 
 @Composable
-internal fun HiddenScene(dark: Boolean, demo: Boolean = false, onEnter: () -> Unit) {
+internal fun HiddenScene(demo: Boolean = false, onEnter: () -> Unit) {
+    val dark = LocalDarkTheme.current
     var seconds by remember { mutableFloatStateOf(0f) }
     var carried by remember { mutableStateOf<Offset?>(null) }
     val touches = remember { mutableStateListOf<SceneTouch>() }

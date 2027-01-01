@@ -17,13 +17,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.pace.app.core.designsystem.ChoiceMenu
 import com.pace.app.core.designsystem.Landscape
+import com.pace.app.core.designsystem.LocalDarkTheme
 import com.pace.app.core.designsystem.PageHeading
 import com.pace.app.core.designsystem.panelShape
 import com.pace.app.core.designsystem.skyColor
@@ -38,7 +38,7 @@ private val todayFormat = DateTimeFormatter.ofPattern("M月d日  EEEE", Locale.C
 @Composable
 internal fun TodayHeader(date: LocalDate, energy: Energy?, onEnergyChange: (Energy?) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val night = colors.surface.luminance() < 0.5f
+    val night = LocalDarkTheme.current
     val lift by animateFloatAsState(
         when (energy) {
             Energy.High -> 1f

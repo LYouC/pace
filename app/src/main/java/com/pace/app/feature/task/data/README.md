@@ -10,4 +10,4 @@
 
 [RoomChatStore.kt](RoomChatStore.kt) 保存会话、消息、草稿、调整卡和确认组。消息和会话按写入顺序排序。上下文在一次事务读取，按同一会话的消息游标翻页，已处理卡随关联消息提供结果。会话最多保留 1,000 段，清理保护活跃请求。确认模式将正式回复与提案一次保存，确认时在同一事务内校验卡组版本、调用工作区业务更新并保存卡片结果。直接执行在同一事务内重验并写入工作区改动、实际结果消息和完成状态。
 
-[WorkbenchPreferences.kt](WorkbenchPreferences.kt) 保存明确偏好、手动能量和 Agent 执行方式。没有已保存的执行方式时默认「每次确认」。
+[WorkbenchPreferences.kt](WorkbenchPreferences.kt) 保存明确偏好、手动能量、Agent 执行方式、最近会话和首次通知询问记录。通知询问沿用 workbench 文件中的 `askedForNotifications`，用 PreferencesTest 验证重开后不再重复询问。没有已保存的执行方式时默认「每次确认」。

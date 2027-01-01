@@ -44,6 +44,7 @@ internal class ReminderNotifications(
     private val clock: DeviceCalendar,
     private val background: CoroutineScope,
     startedAt: LocalDateTime,
+    private val consumeNotificationPrompt: () -> Boolean,
 ) {
     private val alarms = app.getSystemService(AlarmManager::class.java)
     private val notifications = app.getSystemService(NotificationManager::class.java)
@@ -52,6 +53,9 @@ internal class ReminderNotifications(
     private val calendar = CalendarDelivery(app)
     val calendarStatus = calendar.status
     private var lastSync = startedAt
+
+    fun beginPermissionRequest(): Boolean =
+        !calendarStatus.value.hasActiveCalendar && !app.notificationsAllowed() && consumeNotificationPrompt()
 
     suspend fun calendars() = withContext(Dispatchers.IO) { calendar.choices() }
 

@@ -14,7 +14,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pace.app.PaceApplication
 import com.pace.app.core.designsystem.PaceTheme
-import com.pace.app.core.designsystem.isDark
 import com.pace.app.feature.task.ui.LocalTaskReminders
 import com.pace.app.feature.task.ui.TodayViewModel
 import com.pace.app.feature.task.ui.WorkspaceScreen
@@ -51,7 +50,7 @@ internal fun PaceRoot(pace: PaceApplication, launch: LaunchState, onDarkChange: 
                 }
             }
             AnimatedVisibility(launch.covered, exit = fadeOut(tween(420))) {
-                HiddenScene(theme.isDark()) { launch.covered = false }
+                HiddenScene { launch.covered = false }
             }
         }
     }

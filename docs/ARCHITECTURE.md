@@ -22,7 +22,18 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 
 迁移不改变 Android 组件身份、提醒 URI、Room 表结构、偏好键和凭据别名。JVM 测试 PackageBoundaryTest 核对主源码包路径、公共能力对业务的反向依赖、功能间直接导入和任务领域的平台依赖。它检查显式导入，不能代替编译期模块隔离。当前已落地的入口以 [模块索引](../AGENTS.md) 为准。
 
-## 架构约定
+## 共享配置与业务存储
+
+目前只有一个业务数据库 `workspace.db`。任务、步骤、安排、提醒和任务会话由任务模块管理。任务变更与会话回执需要在同一个 Room 事务中提交。
+
+| 共享范围 | 唯一来源 | 功能接入方式 |
+| --- | --- | --- |
+| 全局主题 | `AppPreferences` 的主题模式和 [PaceTheme](../app/src/main/java/com/pace/app/core/designsystem/PaceTheme.kt) 的配色 | [PaceRoot](../app/src/main/java/com/pace/app/shell/navigation/PaceRoot.kt) 在根界面统一应用。页面读取 MaterialTheme 和 LocalDarkTheme，业务专用颜色留在各自 UI |
+| 全局与任务偏好 | `workbench` 偏好文件 | AppPreferences 管理主题和隐境。WorkbenchPreferences 管理任务偏好、精力、执行方式、最近会话和通知权限询问记录。两者的键互不重叠 |
+| 模型与凭据 | `models` 偏好文件和 Android Keystore | [ModelSettingsStore](../app/src/main/java/com/pace/app/core/model/ModelSettingsStore.kt) 统一管理地址、模型、思考强度和加密 API Key。功能复用模型传输，不复制密钥或另设配置 |
+| 设备时间 | DeviceCalendar | 各功能共用设备时间和时区，各自解释业务日期 |
+
+**后续功能的存储约定。** 日记和记账若接入，分别使用独立的 Room 数据库及功能偏好，复用上述全局配置。当前没有创建这两个数据库。跨功能操作由装配层传递明确的请求。共用模型配置不会自动共享会话、工具或业务内容，任务 Agent 不应直接读取其他功能的数据。
 
 以下约定作为后续重构和新增功能的验收依据。现有依赖与数据流见下文。
 
@@ -51,9 +62,7 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 - **数据** 的 `RoomWorkspace` 实现领域定义的 `WorkspaceStorage`，提供快照读取、订阅和事务写入。会话数据由 `RoomChatStore` 管理。
 - **Agent** 从 `Workspace` 读取业务视图，把模型动作转为工作区命令。确认和直接执行都由 `Workspace` 重验，`RoomChatStore` 负责工作区与会话的事务提交。
 
-源码入口和文件职责见 [AGENTS.md 的模块表](../AGENTS.md#架构与模块)。
-
-全局主题由根 Compose 统一应用，重要性颜色由任务 UI 解释。AppPreferences 和 WorkbenchPreferences 各自读写 workbench 文件中互不重叠的键。DeviceCalendar 提供设备时间，KoogModelTransport 与 ModelSettingsStore 不依赖会话和任务工具。
+源码入口和文件职责见 [AGENTS.md 的模块表](../AGENTS.md#按需阅读)。
 
 ## 当前关键数据流
 

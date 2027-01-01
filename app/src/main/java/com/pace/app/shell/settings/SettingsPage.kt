@@ -65,7 +65,6 @@ import com.pace.app.core.designsystem.Landscape
 import com.pace.app.core.designsystem.PageHeading
 import com.pace.app.core.designsystem.SectionHeading
 import com.pace.app.core.designsystem.controlShape
-import com.pace.app.core.designsystem.isDark
 import com.pace.app.core.designsystem.pagePadding
 import com.pace.app.core.preferences.ThemeMode
 import com.pace.app.feature.task.agent.AgentExecutionMode
@@ -100,7 +99,7 @@ internal fun SettingsPage(
                 SectionHeading("工作台")
                 Text("主题", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 ThemeSelector(theme, onThemeChange)
-                HiddenSceneSetting(theme.isDark())
+                HiddenSceneSetting()
                 CalendarReminderSettings()
                 Text("明确偏好", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 OutlinedTextField(

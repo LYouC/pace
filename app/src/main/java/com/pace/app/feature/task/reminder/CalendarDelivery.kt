@@ -10,7 +10,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal data class CalendarStatus(val calendar: ReminderCalendar?, val error: String? = null, val pending: Boolean = false)
+internal data class CalendarStatus(val calendar: ReminderCalendar?, val error: String? = null, val pending: Boolean = false) {
+    val hasActiveCalendar: Boolean get() = calendar != null && error == null
+}
 
 /** Called on the reminder IO dispatcher under the same lock as AlarmManager scheduling. */
 internal class CalendarDelivery(private val context: Context) {

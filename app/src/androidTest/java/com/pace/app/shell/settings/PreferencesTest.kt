@@ -6,10 +6,27 @@ import com.pace.app.core.preferences.AppPreferences
 import com.pace.app.core.preferences.ThemeMode
 import com.pace.app.feature.task.data.WorkbenchPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreferencesTest {
+    @Test
+    fun notificationPromptUsesExistingFlagAndIsConsumedOnlyOnce() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "test-notification-prompt"
+        val file = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            file.edit().putBoolean("askedForNotifications", true).commit()
+            assertFalse(WorkbenchPreferences(file).consumeNotificationPrompt())
+            file.edit().remove("askedForNotifications").commit()
+            assertTrue(WorkbenchPreferences(file).consumeNotificationPrompt())
+            assertFalse(WorkbenchPreferences(file).consumeNotificationPrompt())
+        } finally {
+            context.deleteSharedPreferences(name)
+        }
+    }
+
     @Test
     fun globalAndTaskSettingsReuseExistingKeysWithoutOverwritingEachOther() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

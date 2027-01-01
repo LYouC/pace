@@ -81,17 +81,9 @@ private val paceShapes = Shapes(
 )
 
 internal val LocalDarkTheme = staticCompositionLocalOf { false }
-private val LocalFocusOutline = staticCompositionLocalOf { Color(0xFF88B9A1) }
 
 internal val focusOutline: Color
-    @Composable get() = LocalFocusOutline.current
-
-@Composable
-internal fun ThemeMode.isDark() = when (this) {
-    ThemeMode.System -> isSystemInDarkTheme()
-    ThemeMode.Light -> false
-    ThemeMode.Dark -> true
-}
+    @Composable get() = if (LocalDarkTheme.current) Color(0xFF568671) else Color(0xFF88B9A1)
 
 @Composable
 internal fun PaceTheme(
@@ -99,12 +91,13 @@ internal fun PaceTheme(
     onDarkChange: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val dark = mode.isDark()
+    val dark = when (mode) {
+        ThemeMode.System -> isSystemInDarkTheme()
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    }
     SideEffect { onDarkChange(dark) }
-    CompositionLocalProvider(
-        LocalDarkTheme provides dark,
-        LocalFocusOutline provides if (dark) Color(0xFF568671) else Color(0xFF88B9A1),
-    ) {
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
         MaterialTheme(colorScheme = if (dark) darkColors else lightColors, shapes = paceShapes, content = content)
     }
 }

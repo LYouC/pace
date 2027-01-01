@@ -72,7 +72,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -98,6 +97,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pace.app.R
 import com.pace.app.core.designsystem.DetailIcon
 import com.pace.app.core.designsystem.DetailLine
+import com.pace.app.core.designsystem.LocalDarkTheme
 import com.pace.app.core.designsystem.PaceTheme
 import com.pace.app.core.designsystem.PageHeading
 import com.pace.app.core.designsystem.controlShape
@@ -909,7 +909,7 @@ private fun ExpectedDateField(
     onChange: (String?) -> Unit,
 ) {
     val context = LocalContext.current
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dark = LocalDarkTheme.current
     val confirmedDate = value?.let(LocalDate::parse)
     val onDateConfirmed by rememberUpdatedState(onChange)
     var pendingDate by rememberSaveable { mutableStateOf<String?>(null) }

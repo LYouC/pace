@@ -174,9 +174,6 @@ internal interface ChatDao {
     """)
     suspend fun decidedCards(messageIds: List<String>): List<CardRow>
 
-    @Query("SELECT * FROM adjustment_cards WHERE id = :id")
-    suspend fun card(id: String): CardRow?
-
     @Upsert
     suspend fun saveCards(cards: List<CardRow>)
 

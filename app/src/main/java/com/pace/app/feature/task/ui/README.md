@@ -58,7 +58,7 @@
 
 「测试连接」可直接验证当前输入，完成后显示耗时、总吞吐、生成速度和可用的思考信息。两种速度分别使用总 token 数和输出 token 数除以请求耗时。服务省略相应统计时显示「未报告」。
 
-[NotificationAccess.kt](NotificationAccess.kt) 在手动保存新增提醒后首次请求通知权限，拒绝后提供系统设置入口。通知点击复用任务详情路由。
+[NotificationAccess.kt](NotificationAccess.kt) 在手动保存新增提醒后按提醒服务的判断发起通知权限请求，拒绝后提供系统设置入口。页面不直接读写权限询问记录。通知点击复用任务详情路由。
 
 [CalendarReminderSettings.kt](CalendarReminderSettings.kt) 在「设置 → 任务提醒」及提醒旁提供可选的日历提醒。用户主动授权后列出可写日历，选择前说明共享和双重通知的可能性，支持切换、停用和失败后重试。
 

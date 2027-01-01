@@ -12,7 +12,6 @@ import com.pace.app.feature.task.domain.DetailAction
 import com.pace.app.feature.task.domain.DetailActionResult
 import com.pace.app.feature.task.domain.Reminder
 import com.pace.app.feature.task.domain.RepeatFrequency
-import com.pace.app.feature.task.domain.RepeatPlan
 import com.pace.app.feature.task.domain.RepeatRule
 import com.pace.app.feature.task.domain.Task
 import com.pace.app.feature.task.domain.TaskEdit
@@ -38,7 +37,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before

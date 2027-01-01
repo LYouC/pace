@@ -62,6 +62,12 @@ internal class WorkbenchPreferences(
         _energy.value = entry
     }
 
+    fun consumeNotificationPrompt(): Boolean {
+        if (storage.getBoolean("askedForNotifications", false)) return false
+        storage.edit { putBoolean("askedForNotifications", true) }
+        return true
+    }
+
     fun lastSessionId(): String? = storage.getString("session", null)
 
     fun rememberSession(id: String) {
