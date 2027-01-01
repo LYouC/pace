@@ -139,12 +139,8 @@ internal fun AgentSheet(
         val density = LocalDensity.current
         val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
         BoxWithConstraints {
-            val minimumHeight = if (density.fontScale > 1.3f) 340.dp else 280.dp
             val topInset = WindowInsets.safeDrawing.getTop(density)
-            val availableHeight = (maxHeight - with(density) { topInset.toDp() }).coerceAtLeast(0.dp)
-            val height = if (keyboardOpen) availableHeight else {
-                (maxHeight * 0.67f).coerceIn(minOf(minimumHeight, availableHeight), availableHeight)
-            }
+            val height = (maxHeight - with(density) { topInset.toDp() }).coerceAtLeast(0.dp)
             val inlineComposer = keyboardOpen || height < 250.dp
             val bubbleWidth = maxWidth * 0.84f
             Column(
