@@ -10,24 +10,25 @@ import androidx.core.content.ContextCompat
 import androidx.room.Room
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.FakeModelTransport
+import com.pace.app.core.model.ModelSettingsStore
+import com.pace.app.core.preferences.AppPreferences
+import com.pace.app.core.preferences.ThemeMode
+import com.pace.app.core.time.DeviceCalendar
 import com.pace.app.data.PaceDatabase
-import com.pace.app.data.ModelSettingsStore
+import com.pace.app.data.ReminderMigration
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
-import com.pace.app.data.ReminderMigration
-import com.pace.app.data.ThemeMode
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.Workspace
-import com.pace.app.domain.WorkspaceCalendar
 import java.time.Clock
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.asStateFlow
 
 class PaceApplication : Application() {
     @Volatile
@@ -37,7 +38,7 @@ class PaceApplication : Application() {
     private val database by lazy {
         Room.databaseBuilder(this, PaceDatabase::class.java, "workspace.db").addMigrations(ReminderMigration).build()
     }
-    internal val calendar by lazy { WorkspaceCalendar(Clock.systemUTC()) { announcedZone ?: ZoneId.systemDefault() } }
+    internal val calendar by lazy { DeviceCalendar(Clock.systemUTC()) { announcedZone ?: ZoneId.systemDefault() } }
     internal val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val storage by lazy { RoomWorkspace(database, background) }
     internal val reminderNotifications by lazy { ReminderNotifications(this) }
@@ -45,9 +46,9 @@ class PaceApplication : Application() {
     internal val workspace by lazy {
         Workspace(storage, calendar::today) { calendar.now().toLocalDateTime() }
     }
-    internal val workbench by lazy {
-        WorkbenchPreferences(getSharedPreferences("workbench", MODE_PRIVATE), ::applyTheme)
-    }
+    private val settingsFile by lazy { getSharedPreferences("workbench", MODE_PRIVATE) }
+    internal val preferences by lazy { AppPreferences(settingsFile, ::applyTheme) }
+    internal val workbench by lazy { WorkbenchPreferences(settingsFile) }
     internal val agent by lazy {
         AgentCoordinator(
             RoomChatStore(database), workspace, calendar, workbench, FakeModelTransport(fragmentDelayMillis = 350),
@@ -83,7 +84,7 @@ class PaceApplication : Application() {
                 if (snapshot.loaded && !snapshot.loadFailed) reminderNotifications.sync()
             }
         }
-        applyTheme(workbench.theme.value)
+        applyTheme(preferences.theme.value)
     }
 
     private fun applyTheme(mode: ThemeMode) {

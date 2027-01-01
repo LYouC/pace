@@ -1,8 +1,9 @@
 package com.pace.app.agent
 
+import com.pace.app.core.model.ModelFailure
 import com.pace.app.data.MessageRow
-import com.pace.app.domain.ProposedTask
 import com.pace.app.domain.Arrangement
+import com.pace.app.domain.ProposedTask
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.Task
 import java.time.DateTimeException

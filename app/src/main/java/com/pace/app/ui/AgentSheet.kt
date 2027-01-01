@@ -97,10 +97,12 @@ import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.MessageRole
 import com.pace.app.agent.ProposalVersion
-import com.pace.app.agent.ReplyActivity
-import com.pace.app.agent.ReplyPreview
 import com.pace.app.agent.RequestState
 import com.pace.app.agent.RunningTurn
+import com.pace.app.core.designsystem.controlShape
+import com.pace.app.core.designsystem.panelShape
+import com.pace.app.core.model.ReplyActivity
+import com.pace.app.core.model.ReplyPreview
 import com.pace.app.data.CardRow
 import com.pace.app.data.SessionRow
 import com.pace.app.domain.TaskError
@@ -344,7 +346,7 @@ private fun LiveAgentReply(reply: ReplyPreview) {
         ReplyActivity.Waiting -> "正在等待回复"
         ReplyActivity.Thinking -> "正在思考"
         ReplyActivity.UsingTools -> "正在处理工具请求"
-        ReplyActivity.PreparingChanges -> "正在处理改动"
+        ReplyActivity.Processing -> "正在处理改动"
         is ReplyActivity.Retrying -> "正在重试（${activity.attempt}/3）"
         is ReplyActivity.Writing -> null
     }

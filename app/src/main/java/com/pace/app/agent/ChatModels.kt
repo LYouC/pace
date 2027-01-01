@@ -1,7 +1,8 @@
 package com.pace.app.agent
 
-import com.pace.app.data.CardRow
+import com.pace.app.core.model.ReplyPreview
 import com.pace.app.data.AdjustmentGroupRow
+import com.pace.app.data.CardRow
 import com.pace.app.data.MessageRow
 import java.util.UUID
 
@@ -31,17 +32,6 @@ internal data class AgentConversationContext(
         const val MessageLimit = 12
     }
 }
-
-internal sealed interface ReplyActivity {
-    data object Waiting : ReplyActivity
-    data object Thinking : ReplyActivity
-    data object UsingTools : ReplyActivity
-    data object PreparingChanges : ReplyActivity
-    data class Retrying(val attempt: Int) : ReplyActivity
-    data class Writing(val text: String) : ReplyActivity
-}
-
-internal data class ReplyPreview(val activity: ReplyActivity = ReplyActivity.Waiting, val reasoning: String = "")
 
 internal data class RunningTurn(
     val sessionId: String,

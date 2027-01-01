@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pace.app.core.designsystem.controlShape
 import com.pace.app.domain.ReminderOccurrence
 import com.pace.app.domain.Task
 import java.time.format.DateTimeFormatter

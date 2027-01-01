@@ -12,7 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.MainActivity
-import com.pace.app.data.ThemeMode
+import com.pace.app.core.designsystem.PaceTheme
+import com.pace.app.core.preferences.ThemeMode
 import com.pace.app.domain.Arrangement
 import com.pace.app.domain.Task
 import com.pace.app.domain.TodayAction

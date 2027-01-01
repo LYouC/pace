@@ -51,6 +51,8 @@ SDK 和依赖声明见 [app/build.gradle.kts](../app/build.gradle.kts)，库版�
 
 源码入口和文件职责见 [AGENTS.md 的模块表](../AGENTS.md#架构与模块)。
 
+全局主题由根 Compose 统一应用，重要性颜色由任务 UI 解释。AppPreferences 和 WorkbenchPreferences 各自读写 workbench 文件中互不重叠的键。DeviceCalendar 提供设备时间，KoogModelTransport 与 ModelSettingsStore 不依赖会话和任务工具。
+
 ## 当前关键数据流
 
 **手动任务操作。** Compose 将操作交给 ViewModel，ViewModel 调用 `Workspace`。`RoomWorkspace` 在事务内读取工作区，交给领域命令计算结果后写入，再经共享查询刷新页面。

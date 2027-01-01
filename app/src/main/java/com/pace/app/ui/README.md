@@ -7,7 +7,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | [HiddenScene.kt](HiddenScene.kt) 和 [SceneArt.kt](SceneArt.kt) | 隐境开关与试用、拖动判定、动态草甸和月夜湖景 |
-| [WorkspaceScreen.kt](WorkspaceScreen.kt) 和 [PaceTheme.kt](PaceTheme.kt) | 主导航、详情返回、模型设置入口、Agent 悬浮球和主题 |
+| [WorkspaceScreen.kt](WorkspaceScreen.kt) 和 [PaceTheme.kt](../core/designsystem/PaceTheme.kt) | 主导航、详情返回、模型设置入口、Agent 悬浮球和主题 |
 | [TodayViewModel.kt](TodayViewModel.kt) 和 [SkipTodayActions.kt](SkipTodayActions.kt) | 工作区投影、列表命令、跳过及限时撤销 |
 | [TodayHeader.kt](TodayHeader.kt) 和 [PaperPlane.kt](PaperPlane.kt) | 日期、星期、精力状态、与设置主题预览共用的湖景，以及空列表纸飞机插画 |
 | [TaskPages.kt](TaskPages.kt) 和 [TodayDrag.kt](TodayDrag.kt) | 今日分区、总表筛选、分支卡片、进度、长按菜单、跨区拖动和落点反馈 |

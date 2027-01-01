@@ -26,11 +26,11 @@ class HiddenSceneTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val automation = instrumentation.uiAutomation
     private val app = instrumentation.targetContext.applicationContext as PaceApplication
-    private val original = app.workbench.hiddenScene.value
+    private val original = app.preferences.hiddenScene.value
     private lateinit var activity: MainActivity
 
     private fun launch(enabled: Boolean, intent: Intent = Intent(app, MainActivity::class.java)) {
-        app.workbench.setHiddenScene(enabled)
+        app.preferences.setHiddenScene(enabled)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         activity = instrumentation.startActivitySync(intent) as MainActivity
     }
@@ -38,7 +38,7 @@ class HiddenSceneTest {
     @After
     fun close() {
         if (::activity.isInitialized) instrumentation.runOnMainSync { activity.finish() }
-        app.workbench.setHiddenScene(original)
+        app.preferences.setHiddenScene(original)
     }
 
     private fun find(vararg labels: String): AccessibilityNodeInfo? {

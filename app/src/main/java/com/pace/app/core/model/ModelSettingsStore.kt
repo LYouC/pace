@@ -1,4 +1,4 @@
-package com.pace.app.data
+package com.pace.app.core.model
 
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec

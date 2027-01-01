@@ -2,16 +2,16 @@ package com.pace.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.pace.app.agent.KoogModelTransport
-import com.pace.app.agent.ModelFailure
-import com.pace.app.agent.ModelTestResult
-import com.pace.app.data.InvalidModelSettings
-import com.pace.app.data.ModelSettings
-import com.pace.app.data.ModelSettingsStore
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.pace.app.core.model.InvalidModelSettings
+import com.pace.app.core.model.KoogModelTransport
+import com.pace.app.core.model.ModelFailure
+import com.pace.app.core.model.ModelSettings
+import com.pace.app.core.model.ModelSettingsStore
+import com.pace.app.core.model.ModelTestResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 internal sealed interface ModelSettingsWrite {

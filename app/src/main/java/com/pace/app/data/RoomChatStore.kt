@@ -1,7 +1,7 @@
 package com.pace.app.data
 
-import androidx.room.Dao
 import androidx.room.ColumnInfo
+import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -14,12 +14,12 @@ import com.pace.app.agent.AgentChangeProposal
 import com.pace.app.agent.AgentConversationContext
 import com.pace.app.agent.CardStatus
 import com.pace.app.agent.MessageRole
-import com.pace.app.agent.ModelFailure
 import com.pace.app.agent.PreparedTurn
 import com.pace.app.agent.ProposalVersion
-import com.pace.app.domain.ProposedTask
 import com.pace.app.agent.RequestState
+import com.pace.app.core.model.ModelFailure
 import com.pace.app.domain.InvalidTask
+import com.pace.app.domain.ProposedTask
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import java.time.Instant

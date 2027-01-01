@@ -1,14 +1,17 @@
 package com.pace.app.agent
 
 import android.database.sqlite.SQLiteException
+import com.pace.app.core.model.ModelFailure
+import com.pace.app.core.model.ModelSettingsStore
+import com.pace.app.core.model.ReplyActivity
+import com.pace.app.core.model.ReplyPreview
+import com.pace.app.core.time.DeviceCalendar
 import com.pace.app.data.MessageRow
-import com.pace.app.data.ModelSettingsStore
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.SessionRow
 import com.pace.app.data.WorkbenchPreferences
-import com.pace.app.domain.Workspace
-import com.pace.app.domain.WorkspaceCalendar
 import com.pace.app.domain.InvalidTask
+import com.pace.app.domain.Workspace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -40,7 +43,7 @@ private const val PreviewChunkLength = 1_200
 internal class AgentCoordinator(
     private val store: RoomChatStore,
     private val workspace: Workspace,
-    private val calendar: WorkspaceCalendar,
+    private val calendar: DeviceCalendar,
     private val workbench: WorkbenchPreferences,
     private val fakeModel: FakeModelTransport,
     private val modelSettings: ModelSettingsStore,
@@ -309,7 +312,7 @@ internal class AgentCoordinator(
         val response = StringBuilder()
         fakeModel.stream().collect { delta ->
             response.append(delta)
-            showReply(ReplyPreview(if (showText) ReplyActivity.Writing(response.toString()) else ReplyActivity.PreparingChanges))
+            showReply(ReplyPreview(if (showText) ReplyActivity.Writing(response.toString()) else ReplyActivity.Processing))
         }
         return response.toString()
     }

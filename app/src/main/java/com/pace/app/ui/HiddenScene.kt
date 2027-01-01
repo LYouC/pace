@@ -30,12 +30,12 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun HiddenSceneSetting(dark: Boolean) {
-    val workbench = (LocalContext.current.applicationContext as? PaceApplication)?.workbench ?: return
-    val enabled by workbench.hiddenScene.collectAsStateWithLifecycle()
+    val preferences = (LocalContext.current.applicationContext as? PaceApplication)?.preferences ?: return
+    val enabled by preferences.hiddenScene.collectAsStateWithLifecycle()
     var practice by rememberSaveable { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch) {
-            if (it) practice = true else workbench.setHiddenScene(false)
+            if (it) practice = true else preferences.setHiddenScene(false)
         }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -54,7 +54,7 @@ internal fun HiddenSceneSetting(dark: Boolean) {
             BoxWithConstraints {
                 val wide = maxWidth > maxHeight
                 HiddenScene(dark, demo = true) {
-                    workbench.setHiddenScene(true)
+                    preferences.setHiddenScene(true)
                     practice = false
                 }
                 Surface(

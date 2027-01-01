@@ -10,7 +10,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,10 +19,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.pace.app.core.designsystem.PaceTheme
+import com.pace.app.core.designsystem.isDark
 import com.pace.app.ui.HiddenScene
 import com.pace.app.ui.TodayViewModel
 import com.pace.app.ui.WorkspaceScreen
-import com.pace.app.ui.isDark
 import kotlinx.coroutines.launch
 
 // Survives configuration changes only. A restored task after process death starts fresh.
@@ -44,7 +44,7 @@ private class LaunchState(enabled: Boolean) : ViewModel() {
 class MainActivity : ComponentActivity() {
     private val launchState by viewModels<LaunchState> {
         viewModelFactory {
-            initializer { LaunchState((application as PaceApplication).workbench.hiddenScene.value) }
+            initializer { LaunchState((application as PaceApplication).preferences.hiddenScene.value) }
         }
     }
 
@@ -69,18 +69,19 @@ class MainActivity : ComponentActivity() {
             initializer { TodayViewModel(pace.workspace, pace.calendar) { pace.reminderNotifications.sync() } }
         }
         setContent {
-            Box {
-                if (!launchState.covered) {
-                    WorkspaceScreen(
-                        viewModel(factory = todayFactory), pace.workbench, pace.agent, pace.modelSettings, pace.deviceTimeChanges,
-                        launchState.notificationTarget, { launchState.notificationTarget = null }, ::setBarTheme,
-                    )
-                }
-                AnimatedVisibility(launchState.covered, exit = fadeOut(tween(420))) {
-                    val theme by pace.workbench.theme.collectAsStateWithLifecycle()
-                    val dark = theme.isDark()
-                    SideEffect { setBarTheme(dark) }
-                    HiddenScene(dark) { launchState.covered = false }
+            val theme by pace.preferences.theme.collectAsStateWithLifecycle()
+            PaceTheme(theme, ::setBarTheme) {
+                Box {
+                    if (!launchState.covered) {
+                        WorkspaceScreen(
+                            viewModel(factory = todayFactory), pace.workbench, pace.agent, pace.modelSettings, pace.deviceTimeChanges,
+                            launchState.notificationTarget, { launchState.notificationTarget = null }, theme, pace.preferences::setTheme,
+                        )
+                    }
+                    AnimatedVisibility(launchState.covered, exit = fadeOut(tween(420))) {
+                        val dark = theme.isDark()
+                        HiddenScene(dark) { launchState.covered = false }
+                    }
                 }
             }
         }

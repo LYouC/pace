@@ -11,30 +11,30 @@ import androidx.activity.compose.setContent
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
-import com.pace.app.agent.ProposalVersion
-import com.pace.app.data.CardRow
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.AgentExecutionMode
-import com.pace.app.agent.confirmAgentProposal
-import com.pace.app.agent.CardStatus
 import com.pace.app.agent.AgentRuntime
+import com.pace.app.agent.CardStatus
 import com.pace.app.agent.FakeModelTransport
-import com.pace.app.agent.KoogModelTransport
-import com.pace.app.agent.ReplyActivity
+import com.pace.app.agent.ProposalVersion
 import com.pace.app.agent.RequestState
-import com.pace.app.data.ModelSettingsStore
+import com.pace.app.agent.confirmAgentProposal
+import com.pace.app.core.designsystem.PaceTheme
+import com.pace.app.core.model.KoogModelTransport
+import com.pace.app.core.model.ModelSettingsStore
+import com.pace.app.core.model.ReplyActivity
+import com.pace.app.core.preferences.ThemeMode
+import com.pace.app.core.time.DeviceCalendar
+import com.pace.app.data.CardRow
 import com.pace.app.data.PaceDatabase
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
-import com.pace.app.data.ThemeMode
-import com.pace.app.domain.Workspace
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskResult
-import com.pace.app.domain.WorkspaceCalendar
+import com.pace.app.domain.Workspace
 import com.pace.app.ui.AgentSheet
-import com.pace.app.ui.PaceTheme
 import java.net.InetAddress
 import java.net.Proxy
 import java.time.Clock
@@ -44,8 +44,8 @@ import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -62,10 +62,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.OkHttpClient
 import mockwebserver3.MockResponse
 import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.BufferedSink
@@ -80,7 +80,7 @@ import org.junit.Test
 
 class AgentRecoveryTest {
     @Volatile private var localZone: ZoneId = ZoneOffset.UTC
-    private var calendar = WorkspaceCalendar(
+    private var calendar = DeviceCalendar(
         Clock.fixed(Instant.parse("2026-12-09T10:00:00Z"), ZoneOffset.UTC),
     ) { localZone }
     private val coordinatorScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -103,7 +103,7 @@ class AgentRecoveryTest {
     fun setUp() = runBlocking {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         openDatabase()
-        workbench = WorkbenchPreferences(context.getSharedPreferences(workbenchName, Context.MODE_PRIVATE)) {}
+        workbench = WorkbenchPreferences(context.getSharedPreferences(workbenchName, Context.MODE_PRIVATE))
         settings = ModelSettingsStore(context.getSharedPreferences(modelName, Context.MODE_PRIVATE))
 
         val certificate = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
@@ -477,7 +477,7 @@ class AgentRecoveryTest {
         assertEquals("周报", workspace.read(calendar.today()).tree["report"]?.title)
 
         withContext(Dispatchers.Main.immediate) { workbench.setAgentExecutionMode(AgentExecutionMode.Direct) }
-        val restored = WorkbenchPreferences(context.getSharedPreferences(workbenchName, Context.MODE_PRIVATE)) {}
+        val restored = WorkbenchPreferences(context.getSharedPreferences(workbenchName, Context.MODE_PRIVATE))
         assertEquals(AgentExecutionMode.Direct, restored.agentExecutionMode.value)
         server.enqueue(propose("""[{"type":"deleteTask","taskId":"report"}]"""))
         server.enqueue(stream(frame("按你的要求处理。", finished = true) + DONE))

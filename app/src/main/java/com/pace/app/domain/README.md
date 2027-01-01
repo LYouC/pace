@@ -1,7 +1,7 @@
 # 领域
 
 - [Workspace.kt](Workspace.kt) 定义工作区查询、命令和存储接口。共享的 [WorkspaceView.kt](WorkspaceView.kt) 投影任务、队列和轮次，[WorkspaceMutations.kt](WorkspaceMutations.kt) 执行任务校验和状态变更。Agent 预演、确认和直接执行使用 [WorkspaceDraft.kt](WorkspaceDraft.kt) 执行同一套命令。
-- [WorkspaceCalendar.kt](WorkspaceCalendar.kt) 从同一次时钟采样读取设备本地日期、时区和跨日等待时间。
+- [DeviceCalendar.kt](../core/time/DeviceCalendar.kt) 从同一次时钟采样读取设备本地日期、时区和跨日等待时间。
 - [WorkspaceChange.kt](WorkspaceChange.kt) 按顶层任务汇总预演差异，包含重要性和「显示进度」的改动。显示开关随任务资料保存，进度数值由独立的任务或轮次记录提供。
 - [Task.kt](Task.kt) 负责任务树、版本、日期、完成联动和权重。写入时只有顶层任务可以新增一级步骤，已有嵌套记录按原归属处理。任务预计日期、队列日期、重复应做日和实际完成日是独立概念。
 - `Workspace.moveToToday` 在写入事务内核对设备日期，`TaskTree.moveToToday` 校验版本和操作资格，将一次性顶层任务的预计开始日移到今天，已有预计结束日按相同天数平移。保留步骤、进度及全部安排记录。

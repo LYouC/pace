@@ -3,17 +3,17 @@ package com.pace.app.ui
 import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pace.app.core.time.DeviceCalendar
 import com.pace.app.domain.DetailAction
-import com.pace.app.domain.Workspace
-import com.pace.app.domain.WorkspaceView
 import com.pace.app.domain.RepeatAction
-import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskDeletionRequest
-import com.pace.app.domain.TaskReference
+import com.pace.app.domain.TaskEdit
 import com.pace.app.domain.TaskError
+import com.pace.app.domain.TaskReference
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TodayAction
-import com.pace.app.domain.WorkspaceCalendar
+import com.pace.app.domain.Workspace
+import com.pace.app.domain.WorkspaceView
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +41,7 @@ internal data class TodayUiState(
 
 internal class TodayViewModel(
     private val workspace: Workspace,
-    private val calendar: WorkspaceCalendar,
+    private val calendar: DeviceCalendar,
     private val afterSave: suspend () -> Unit = {},
 ) : ViewModel() {
     private val localDateAndZone = MutableStateFlow(calendar.now())

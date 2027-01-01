@@ -1,4 +1,4 @@
-package com.pace.app.domain
+package com.pace.app.core.time
 
 import java.time.Clock
 import java.time.Duration
@@ -8,7 +8,7 @@ import java.time.ZonedDateTime
 
 internal data class DeviceDay(val date: LocalDate, val zone: ZoneId, val millisUntilNextDay: Long)
 
-internal class WorkspaceCalendar(
+internal class DeviceCalendar(
     private val clock: Clock,
     private val deviceZone: () -> ZoneId,
 ) {

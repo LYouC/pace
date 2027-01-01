@@ -13,9 +13,10 @@
 | 改动 | 首选入口 |
 | --- | --- |
 | 启动、装配、构建与发布 | [应用](app/README.md) |
+| 主题、组件、设备时间、全局偏好和模型服务 | [公共能力](app/src/main/java/com/pace/app/core/README.md) |
 | 任务页面、设置、隐境 | [界面](app/src/main/java/com/pace/app/ui/README.md) |
 | 任务、步骤、日期与提醒规则 | [领域](app/src/main/java/com/pace/app/domain/README.md) |
-| 工作区、会话、凭据与偏好 | [数据](app/src/main/java/com/pace/app/data/README.md) |
+| 工作区、会话和任务偏好 | [数据](app/src/main/java/com/pace/app/data/README.md) |
 | 任务对话、模型协议、工具和授权 | [Agent](app/src/main/java/com/pace/app/agent/README.md) |
 
 ## 约束

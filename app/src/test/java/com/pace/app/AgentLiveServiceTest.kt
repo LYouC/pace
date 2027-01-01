@@ -4,10 +4,10 @@ import com.pace.app.agent.AgentContext
 import com.pace.app.agent.AgentConversationContext
 import com.pace.app.agent.AgentRuntime
 import com.pace.app.agent.applyAgentProposal
+import com.pace.app.core.model.ModelCredentials
+import com.pace.app.core.model.ModelSettings
 import com.pace.app.data.InMemoryWorkspace
 import com.pace.app.data.MessageRow
-import com.pace.app.data.ModelCredentials
-import com.pace.app.data.ModelSettings
 import com.pace.app.domain.Importance
 import com.pace.app.domain.Task
 import com.pace.app.domain.TaskResult

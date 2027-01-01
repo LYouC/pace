@@ -5,18 +5,16 @@ import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.agent.PreparedTurn
 import com.pace.app.agent.RequestState
+import com.pace.app.core.time.DeviceCalendar
+import com.pace.app.data.PaceDatabase
+import com.pace.app.data.ReminderMigration
+import com.pace.app.data.RoomChatStore
+import com.pace.app.data.RoomWorkspace
 import com.pace.app.domain.Completion
 import com.pace.app.domain.DeleteTasksResult
 import com.pace.app.domain.DetailAction
 import com.pace.app.domain.DetailActionResult
-import com.pace.app.data.PaceDatabase
-import com.pace.app.data.ReminderMigration
 import com.pace.app.domain.Reminder
-import java.time.LocalTime
-import com.pace.app.data.RoomChatStore
-import com.pace.app.data.RoomWorkspace
-import com.pace.app.domain.Workspace
-import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.RepeatFrequency
 import com.pace.app.domain.RepeatPlan
 import com.pace.app.domain.RepeatRule
@@ -26,10 +24,12 @@ import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TaskTree
 import com.pace.app.domain.TodayAction
-import com.pace.app.domain.WorkspaceCalendar
+import com.pace.app.domain.Workspace
+import com.pace.app.domain.WorkspaceSnapshot
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
@@ -53,7 +53,7 @@ class RoomAcceptanceTest {
     private val thursday = wednesday.plusDays(1)
     private var zone = ZoneId.of("America/Los_Angeles")
     private val clock = Clock.fixed(Instant.parse("2026-12-09T16:30:00Z"), ZoneOffset.UTC)
-    private val calendar = WorkspaceCalendar(clock) { zone }
+    private val calendar = DeviceCalendar(clock) { zone }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var database: PaceDatabase
     private lateinit var storage: RoomWorkspace

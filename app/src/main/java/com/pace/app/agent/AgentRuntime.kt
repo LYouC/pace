@@ -4,8 +4,14 @@ import ai.koog.agents.core.agent.AIAgent
 import ai.koog.agents.core.agent.config.AIAgentConfig
 import ai.koog.agents.core.agent.exception.AIAgentMaxNumberOfIterationsReachedException
 import ai.koog.prompt.dsl.prompt
+import com.pace.app.core.model.KoogModelTransport
+import com.pace.app.core.model.ModelCredentials
+import com.pace.app.core.model.ModelFailure
+import com.pace.app.core.model.ReplyActivity
+import com.pace.app.core.model.ReplyPreview
+import com.pace.app.core.model.requestModel
+import com.pace.app.core.model.requestParams
 import com.pace.app.data.MessageRow
-import com.pace.app.data.ModelCredentials
 
 internal data class PreparedTurn(
     val text: String,
@@ -33,7 +39,7 @@ internal class AgentRuntime(private val transport: KoogModelTransport = KoogMode
         return transport.executor(credentials, { preview ->
             onPreview(if (executionMode == AgentExecutionMode.Direct && tools.hasChanges &&
                 preview.activity is ReplyActivity.Writing
-            ) preview.copy(activity = ReplyActivity.PreparingChanges) else preview)
+            ) preview.copy(activity = ReplyActivity.Processing) else preview)
         }, onRequest).use { executor ->
             val agent = AIAgent(
                 promptExecutor = executor,

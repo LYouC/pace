@@ -1,9 +1,10 @@
 package com.pace.app.agent
 
+import com.pace.app.core.model.ModelFailure
 import com.pace.app.data.AdjustmentGroupRow
 import com.pace.app.data.CardRow
-import com.pace.app.domain.ProposedTask
 import com.pace.app.domain.InvalidTask
+import com.pace.app.domain.ProposedTask
 import com.pace.app.domain.TaskError
 import com.pace.app.domain.TaskResult
 import com.pace.app.domain.Workspace

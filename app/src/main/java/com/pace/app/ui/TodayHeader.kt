@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.pace.app.core.designsystem.panelShape
 import com.pace.app.data.Energy
 import com.pace.app.data.statusLabel
 import java.time.LocalDate

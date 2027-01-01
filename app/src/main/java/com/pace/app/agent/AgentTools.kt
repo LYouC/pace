@@ -7,6 +7,7 @@ import ai.koog.agents.core.tools.ToolParameterType
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.agents.core.tools.annotations.LLMDescription
 import ai.koog.serialization.typeToken
+import com.pace.app.core.model.ModelFailure
 import com.pace.app.domain.InvalidTask
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

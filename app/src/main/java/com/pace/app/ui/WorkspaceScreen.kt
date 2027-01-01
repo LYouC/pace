@@ -1,11 +1,9 @@
 package com.pace.app.ui
 
 import android.net.Uri
-import com.pace.app.domain.reminderShift
-import com.pace.app.domain.shiftBy
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -84,8 +82,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -104,9 +102,11 @@ import androidx.navigation.navArgument
 import com.pace.app.R
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.AgentExecutionMode
+import com.pace.app.core.designsystem.PaceTheme
+import com.pace.app.core.designsystem.controlShape
+import com.pace.app.core.model.ModelSettingsStore
+import com.pace.app.core.preferences.ThemeMode
 import com.pace.app.data.Energy
-import com.pace.app.data.ModelSettingsStore
-import com.pace.app.data.ThemeMode
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.DetailAction
 import com.pace.app.domain.DetailActionResult
@@ -121,12 +121,14 @@ import com.pace.app.domain.TaskResult
 import com.pace.app.domain.TodayAction
 import com.pace.app.domain.WorkspaceSnapshot
 import com.pace.app.domain.WorkspaceView
+import com.pace.app.domain.reminderShift
+import com.pace.app.domain.shiftBy
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 private enum class MainPage(val route: String, val title: String, val icon: ImageVector) {
     Today("today", "今日任务", Icons.Outlined.DateRange),
@@ -181,26 +183,24 @@ internal fun WorkspaceScreen(
     deviceTimeChanges: StateFlow<Long>,
     notificationTarget: String?,
     consumeTarget: () -> Unit,
-    onDarkChange: (Boolean) -> Unit,
+    theme: ThemeMode,
+    onThemeChange: (ThemeMode) -> Unit,
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
-    val theme by workbench.theme.collectAsStateWithLifecycle()
     val preference by workbench.preference.collectAsStateWithLifecycle()
     val agentExecutionMode by workbench.agentExecutionMode.collectAsStateWithLifecycle()
     val energy by workbench.energy.collectAsStateWithLifecycle()
     RefreshDeviceDate(model, deviceTimeChanges, state.upcoming.firstOrNull()?.at)
-    PaceTheme(theme, onDarkChange) {
-        WorkspaceContent(
-            state, theme, preference, workbench::setTheme, workbench::savePreference,
-            model::editTask, model::setCompleted, model::deleteTasks,
-            energy?.value, workbench::reportEnergy, model::changeToday, model::setProgress, model::changeRepeat,
-            agent, modelSettings, moveToToday = model::moveToToday, applyDetailAction = model::applyDetailAction,
-            agentExecutionMode = agentExecutionMode, onAgentExecutionModeChange = workbench::setAgentExecutionMode,
-            skipTodayActions = model.skipTodayActions,
-            todayManagement = model.todayManagement, taskListManagement = model.taskListManagement,
-            taskListWrites = model.taskListWrites, notificationTarget = notificationTarget, consumeTarget = consumeTarget,
-        )
-    }
+    WorkspaceContent(
+        state, theme, preference, onThemeChange, workbench::savePreference,
+        model::editTask, model::setCompleted, model::deleteTasks,
+        energy?.value, workbench::reportEnergy, model::changeToday, model::setProgress, model::changeRepeat,
+        agent, modelSettings, moveToToday = model::moveToToday, applyDetailAction = model::applyDetailAction,
+        agentExecutionMode = agentExecutionMode, onAgentExecutionModeChange = workbench::setAgentExecutionMode,
+        skipTodayActions = model.skipTodayActions,
+        todayManagement = model.todayManagement, taskListManagement = model.taskListManagement,
+        taskListWrites = model.taskListWrites, notificationTarget = notificationTarget, consumeTarget = consumeTarget,
+    )
 }
 
 @Composable

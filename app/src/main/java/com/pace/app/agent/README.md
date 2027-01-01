@@ -7,7 +7,7 @@
 - [AgentTools.kt](AgentTools.kt) 用 Koog `ToolRegistry` 注册工具并解码 Kotlin 参数。查询工具的 Schema 由可序列化类型和 `@LLMDescription` 生成。提案使用 Koog 的 `ToolDescriptor` 声明开放的动作对象，预演和确认按动作类型校验字段，区分省略字段和显式清空。工具说明的维护依据见[工具说明参考](../../../../../../../../docs/AGENT_TOOL_PROMPT_REFERENCES.md)。
 - [WorkspaceAgentTools.kt](WorkspaceAgentTools.kt) 执行任务、安排、容量和会话查询，在本轮暂存模型提出的调整组。
 - [AgentCommands.kt](AgentCommands.kt) 将模型动作转为工作区命令。[AgentChangeProposal.kt](AgentChangeProposal.kt) 预演整组、按顶层任务生成终态差异，并在确认或直接执行时重验。
-- [KoogModelTransport.kt](KoogModelTransport.kt) 通过 Koog 的 Ktor 客户端和 OkHttp 引擎接入模型，将流式增量用于界面预览，交给 Koog 单轮策略处理已完成的回复。暂时性故障由 Koog 重试当前请求，每轮合计最多三次。此处配置 HTTPS、结束状态校验、错误文案和脱敏请求预览。分片测试覆盖服务发出的空文本占位符，客户端在 Koog 合并分片前去除该占位符。[FakeModelTransport.kt](FakeModelTransport.kt) 用于离线调试。
+- [KoogModelTransport.kt](../core/model/KoogModelTransport.kt) 通过 Koog 的 Ktor 客户端和 OkHttp 引擎接入模型，将流式增量用于界面预览，交给 Koog 单轮策略处理已完成的回复。暂时性故障由 Koog 重试当前请求，每轮合计最多三次。此处配置 HTTPS、结束状态校验、错误文案和脱敏请求预览。分片测试覆盖服务发出的空文本占位符，客户端在 Koog 合并分片前去除该占位符。[FakeModelTransport.kt](FakeModelTransport.kt) 用于离线调试。
 
 工具回执和对应调用一起交给 Koog 生成后续请求。Koog 1.1.1 已[修复工具参数重复编码](https://github.com/JetBrains/koog/pull/2096)。Chat Completions 的 `tool_calls[].function.arguments` 保持为 JSON 字符串，解析一次即可得到原参数对象。升级时用 `AgentProtocolTest` 核对分片调用、多工具回传和重试的请求体。
 

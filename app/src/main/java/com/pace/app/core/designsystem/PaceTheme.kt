@@ -1,4 +1,4 @@
-package com.pace.app.ui
+package com.pace.app.core.designsystem
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,8 +12,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.pace.app.data.ThemeMode
-import com.pace.app.domain.Importance
+import com.pace.app.core.preferences.ThemeMode
 
 private val lightColors = lightColorScheme(
     background = Color(0xFFF5F6F2),
@@ -81,35 +80,11 @@ private val paceShapes = Shapes(
     large = RoundedCornerShape(22.dp),
 )
 
-private data class ImportanceColors(val critical: Color, val high: Color, val normal: Color, val optional: Color)
-
-private val lightImportanceColors = ImportanceColors(
-    critical = Color(0xFF89463A), high = Color(0xFF795719),
-    normal = Color(0xFF426047), optional = Color(0xFF625B81),
-)
-private val darkImportanceColors = ImportanceColors(
-    critical = Color(0xFFEFAB9E), high = Color(0xFFE6C176),
-    normal = Color(0xFFA5C3A2), optional = Color(0xFFC8BCE5),
-)
-private val LocalImportanceColors = staticCompositionLocalOf { lightImportanceColors }
+internal val LocalDarkTheme = staticCompositionLocalOf { false }
 private val LocalFocusOutline = staticCompositionLocalOf { Color(0xFF88B9A1) }
 
 internal val focusOutline: Color
     @Composable get() = LocalFocusOutline.current
-
-internal val carriedArrangementColor: Color
-    @Composable get() = LocalImportanceColors.current.high
-
-@Composable
-internal fun Importance.labelColor(): Color {
-    val colors = LocalImportanceColors.current
-    return when (this) {
-        Importance.Critical -> colors.critical
-        Importance.High -> colors.high
-        Importance.Normal -> colors.normal
-        Importance.Optional -> colors.optional
-    }
-}
 
 @Composable
 internal fun ThemeMode.isDark() = when (this) {
@@ -127,7 +102,7 @@ internal fun PaceTheme(
     val dark = mode.isDark()
     SideEffect { onDarkChange(dark) }
     CompositionLocalProvider(
-        LocalImportanceColors provides if (dark) darkImportanceColors else lightImportanceColors,
+        LocalDarkTheme provides dark,
         LocalFocusOutline provides if (dark) Color(0xFF568671) else Color(0xFF88B9A1),
     ) {
         MaterialTheme(colorScheme = if (dark) darkColors else lightColors, shapes = paceShapes, content = content)

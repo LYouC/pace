@@ -13,14 +13,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.pace.app.MainActivity
 import com.pace.app.agent.AgentCoordinator
 import com.pace.app.agent.FakeModelTransport
-import com.pace.app.data.ModelSettingsStore
+import com.pace.app.core.designsystem.PaceTheme
+import com.pace.app.core.model.ModelSettingsStore
+import com.pace.app.core.preferences.ThemeMode
+import com.pace.app.core.time.DeviceCalendar
 import com.pace.app.data.PaceDatabase
 import com.pace.app.data.RoomChatStore
 import com.pace.app.data.RoomWorkspace
-import com.pace.app.data.ThemeMode
 import com.pace.app.data.WorkbenchPreferences
 import com.pace.app.domain.Workspace
-import com.pace.app.domain.WorkspaceCalendar
 import java.time.Clock
 import java.time.ZoneOffset
 import java.util.UUID
@@ -47,10 +48,10 @@ class ReplyMarkdownTest {
         val scope = CoroutineScope(job + Dispatchers.Main.immediate)
         val preferencesName = "reply-markdown-test-${UUID.randomUUID()}"
         val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-        val calendar = WorkspaceCalendar(Clock.systemUTC()) { ZoneOffset.UTC }
+        val calendar = DeviceCalendar(Clock.systemUTC()) { ZoneOffset.UTC }
         val agent = AgentCoordinator(
             RoomChatStore(database), Workspace(RoomWorkspace(database, scope), calendar::today), calendar,
-            WorkbenchPreferences(preferences) {},
+            WorkbenchPreferences(preferences),
             FakeModelTransport(listOf("**重点", "**", "\n\n```\n校验命令\n```\r", "\n\n1. 核对安排", "\n2. 发布"), 1_800),
             ModelSettingsStore(preferences), allowFake = true, scope = scope,
         )

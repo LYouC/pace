@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pace.app.core.designsystem.controlShape
+import com.pace.app.core.designsystem.panelShape
 import com.pace.app.domain.Task
 import com.pace.app.domain.TodayAction
 import kotlin.math.roundToInt
