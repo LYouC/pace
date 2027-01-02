@@ -38,9 +38,8 @@ macOS 或 Linux 使用 `./gradlew :app:assembleDebug`。构建产物位于 `app/
 在 GitHub [配置发布签名](app/README.md#github-actions-发布)后，从包含发布工作流的提交创建并推送 `v*` 标签。版本号取自 [app/build.gradle.kts](app/build.gradle.kts)，发布新版前更新 `versionName` 并递增 `versionCode`。
 
 ```sh
-git push -u origin main
-git tag -a v0.1.0 -m "pace 0.1.0"
-git push origin v0.1.0
+git tag -a v0.15.0 -m "pace 0.15.0"
+git push --atomic origin main refs/tags/v0.15.0
 ```
 
 在 [Actions](https://github.com/LYouC/pace/actions) 查看构建进度。发布成功后，首页的下载链接会指向最新 Release 中的 `pace.apk`。
