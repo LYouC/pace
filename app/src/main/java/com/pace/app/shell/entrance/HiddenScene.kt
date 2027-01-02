@@ -93,13 +93,16 @@ internal class SceneLayout(width: Float, height: Float, dark: Boolean, density: 
 internal data class SceneTouch(val point: Offset, val time: Float)
 
 @Composable
-internal fun HiddenScene(demo: Boolean = false, onAbout: (() -> Unit)? = null, onEnter: () -> Unit) {
+internal fun HiddenScene(
+    demo: Boolean = false, onAbout: (() -> Unit)? = null, onLedger: (() -> Unit)? = null, onEnter: () -> Unit,
+) {
     val dark = LocalDarkTheme.current
     var seconds by remember { mutableFloatStateOf(0f) }
     var carried by remember { mutableStateOf<Offset?>(null) }
     val touches = remember { mutableStateListOf<SceneTouch>() }
     val enter by rememberUpdatedState(onEnter)
     val about by rememberUpdatedState(onAbout)
+    val ledger by rememberUpdatedState(onLedger)
     LaunchedEffect(Unit) {
         val start = withFrameNanos { it }
         while (true) {
@@ -116,6 +119,10 @@ internal fun HiddenScene(demo: Boolean = false, onAbout: (() -> Unit)? = null, o
             })
             if (about != null) add(CustomAccessibilityAction(if (dark) "月落湖面" else "日照花心") {
                 about?.invoke()
+                true
+            })
+            if (ledger != null) add(CustomAccessibilityAction(if (dark) "向右轻推月影" else "向右轻推花心") {
+                ledger?.invoke()
                 true
             })
         }
@@ -139,8 +146,13 @@ internal fun HiddenScene(demo: Boolean = false, onAbout: (() -> Unit)? = null, o
                     val change = awaitPointerEvent().changes.singleOrNull() ?: break
                     if (change.isConsumed || change.id != down.id) break
                     if (change.changedToUp()) {
-                        if (pickup && layout.lands(change.position)) enter()
-                        if (reverse && layout.picksUp(change.position)) about?.invoke()
+                        val delta = change.position - down.position
+                        when {
+                            pickup && layout.lands(change.position) -> enter()
+                            reverse && layout.picksUp(change.position) -> about?.invoke()
+                            pickup && delta.x >= size.width * 0.24f &&
+                                kotlin.math.abs(delta.y) < layout.unit * 0.13f -> ledger?.invoke()
+                        }
                         change.consume()
                         break
                     }

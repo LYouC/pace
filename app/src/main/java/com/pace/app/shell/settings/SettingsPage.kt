@@ -175,7 +175,7 @@ internal fun SettingsPage(
 }
 
 @Composable
-private fun ThemeSelector(theme: ThemeMode, onThemeChange: (ThemeMode) -> Unit) {
+internal fun ThemeSelector(theme: ThemeMode, onThemeChange: (ThemeMode) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().selectableGroup(),

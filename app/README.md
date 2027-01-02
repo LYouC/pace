@@ -15,7 +15,9 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 在「设置 → 工作台 → 隐境」完成试用后，下次普通启动先显示风景。从最近任务划走后重开、系统回收进程后重建都会重新显示。工作台正常切换应用、锁屏和旋转不打断使用，通知仍可直达任务。隐境不提供身份验证。[日记](src/main/java/com/pace/app/feature/diary/README.md)单独限制截屏和最近任务预览，离开前台需重新进入。
 
-用 `com.pace.app.shell.entrance.HiddenSceneTest` 验证启动、拖动和提醒直达详情。测试使用虚构任务，结束时删除并还原开关。
+[本机记账](src/main/java/com/pace/app/feature/ledger/README.md)从启动风景的花心或月影向右平拖进入，后台恢复保留页面。独立使用 `ledger.db`，无需配置模型即可使用手动记账和本地统计。
+
+用 `com.pace.app.shell.entrance.HiddenSceneTest` 验证启动、拖动和提醒直达详情。测试使用虚构数据，结束时删除并还原开关。
 
 ## 应用内更新
 

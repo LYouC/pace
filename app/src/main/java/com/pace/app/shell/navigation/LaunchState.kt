@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import com.pace.app.feature.task.reminder.ReminderTask
 
-internal enum class Destination { Scene, About, Diary, Workspace }
+internal enum class Destination { Scene, About, Diary, Ledger, Workspace }
 
 // A restored task after process death starts fresh.
 internal class LaunchState(enabled: Boolean) : ViewModel() {

@@ -71,7 +71,10 @@ class HiddenSceneTest {
         error("未找到 ${labels.joinToString()}")
     }
 
-    private fun drag(scene: AccessibilityNodeInfo, from: Float, to: Float, reverse: Boolean = false) {
+    private fun drag(
+        scene: AccessibilityNodeInfo, from: Float, to: Float, reverse: Boolean = false,
+        right: Float? = null,
+    ) {
         val bounds = Rect().also { scene.getBoundsInScreen(it) }
         val night = scene.contentDescription.toString() == "湖上月色"
         val down = SystemClock.uptimeMillis()
@@ -85,8 +88,13 @@ class HiddenSceneTest {
         val sky = if (night) 0.56f else 0.62f
         val light = if (night) 0.56f else 0.48f
         send(MotionEvent.ACTION_DOWN, if (reverse) sky else light, from)
-        send(MotionEvent.ACTION_MOVE, 0.55f, 0.52f)
-        send(MotionEvent.ACTION_UP, if (reverse) light else sky, to)
+        if (right != null) {
+            send(MotionEvent.ACTION_MOVE, light + .31f, from)
+            send(MotionEvent.ACTION_UP, light + right, to)
+        } else {
+            send(MotionEvent.ACTION_MOVE, 0.55f, 0.52f)
+            send(MotionEvent.ACTION_UP, if (reverse) light else sky, to)
+        }
         instrumentation.waitForIdleSync()
     }
 
@@ -243,6 +251,99 @@ class HiddenSceneTest {
             diary.discard(day, 0)
             diary.summaries().first().filter { it.id !in before && it.preview == sample }
                 .forEach { diary.delete(requireNotNull(diary.read(it.id))) }
+        }
+    }
+
+    @Test
+    fun ledgerRetainsPageAndBottomBarAcrossChatAndBackground() {
+        launch(true)
+        val scene = await("晴风草甸", "湖上月色")
+        drag(scene, .71f, .71f, right = .05f)
+        drag(scene, .89f, .89f, right = .30f)
+        assertNull(find("今日记账"))
+        drag(scene, .71f, .71f, right = .28f)
+        await("记账")
+        SystemClock.sleep(500)
+        fun bottom() = listOf("今日记账", "历史统计", "设置", "AI 对话").associateWith { label ->
+            Rect().also(checkNotNull(find(label, button = true)) { label }::getBoundsInScreen)
+        }
+        val original = bottom()
+        click("历史统计")
+        await("分类统计")
+        click("上个月")
+        click("收支明细")
+        assertEquals(original, bottom())
+        click("设置")
+        await("分类与标签")
+        assertEquals(original, bottom())
+        click("AI 对话")
+        await("记账对话")
+        click("收起对话")
+        click("分类与标签")
+        await("新增分类")
+        assertEquals(original, bottom())
+        instrumentation.runOnMainSync { activity.moveTaskToBack(true) }
+        SystemClock.sleep(650)
+        automation.executeShellCommand("am start -W --activity-single-top -n com.pace.app/.MainActivity")
+            .use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+        await("新增分类")
+        click("返回设置")
+        click("模型设置")
+        await("HTTPS 服务地址")
+        click("关闭模型设置")
+        click("今日记账")
+        await("近 7 天支出")
+    }
+
+    @Test
+    fun ledgerBackfillEditAndDelete() = runBlocking<Unit> {
+        val dao = app.ledger.ledger()
+        val before = dao.read()
+        val yesterday = app.calendar.today().minusDays(1)
+        launch(true)
+        drag(await("晴风草甸", "湖上月色"), .71f, .71f, right = .30f)
+        await("记账")
+        SystemClock.sleep(550)
+        try {
+            click("${yesterday.dayOfMonth}日")
+            await("回到今天")
+            click("记账")
+            click("2")
+            click("8")
+            click("全部")
+            click("管理分类与标签")
+            click("返回记账")
+            await("支出分类")
+            click("交通")
+            await("28")
+            click("保存")
+            await("−28.00")
+            val item = (dao.read().items - before.items.keys).values.single()
+            assertEquals(yesterday, item.day)
+            assertEquals(2800L, item.amount)
+            click("回到今天")
+            click("−28.00")
+            click("收入")
+            click("3")
+            click("0")
+            click("保存")
+            await("+30.00")
+            val updated = dao.read()
+            assertTrue(updated.income(updated.items.getValue(item.id)))
+            click("+30.00")
+            click("删除账目")
+            click("删除")
+            assertEquals(before, dao.read())
+            click("选择日期")
+            click("上个月")
+            click("今天")
+            await("近 7 天支出")
+        } finally {
+            val latest = dao.read()
+            val inserted = (latest.items - before.items.keys).values.singleOrNull()
+            if (inserted != null && inserted.amount in listOf(2800L, 3000L)) {
+                dao.commit(latest, latest.delete(inserted.id))
+            }
         }
     }
 

@@ -48,7 +48,9 @@ internal data class Item(
     val note: String = "",
     val tags: Set<String> = emptySet(),
 ) {
-    val time get() = OffsetDateTime.parse(happened)
+    @androidx.room.Ignore
+    @kotlinx.serialization.Transient
+    val time: OffsetDateTime = OffsetDateTime.parse(happened)
     val day get() = time.toLocalDate()
 }
 

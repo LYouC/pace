@@ -19,6 +19,8 @@ import com.pace.app.PaceApplication
 import com.pace.app.core.designsystem.PaceTheme
 import com.pace.app.feature.diary.DiaryScreen
 import com.pace.app.feature.diary.DiaryViewModel
+import com.pace.app.feature.ledger.LedgerScreen
+import com.pace.app.feature.ledger.LedgerViewModel
 import com.pace.app.feature.task.ui.LocalTaskReminders
 import com.pace.app.feature.task.ui.TodayViewModel
 import com.pace.app.feature.task.ui.WorkspaceScreen
@@ -26,6 +28,7 @@ import com.pace.app.shell.entrance.HiddenScene
 import com.pace.app.shell.entrance.AboutPage
 import com.pace.app.shell.settings.ModelSettingsPage
 import com.pace.app.shell.settings.SettingsPage
+import com.pace.app.shell.settings.ThemeSelector
 
 @Composable
 internal fun PaceRoot(
@@ -79,9 +82,20 @@ internal fun PaceRoot(
                     DiaryScreen(diary, pace.deviceTimeChanges) { launch.destination = Destination.About }
                 }
             }
+            if (destination == Destination.Ledger) {
+                val model = viewModel { LedgerViewModel(pace.ledger, pace.calendar, pace.modelSettings) }
+                var settings by rememberSaveable { mutableStateOf(false) }
+                LedgerScreen(model, pace.deviceTimeChanges,
+                    themeSelector = { ThemeSelector(theme, pace.preferences::setTheme) },
+                    onModelSettings = { settings = true },
+                    onExit = { launch.destination = Destination.Scene })
+                if (settings) ModelSettingsPage(pace.modelSettings) { settings = false }
+            }
             AnimatedVisibility(destination == Destination.Scene, enter = fadeIn(tween(180)), exit = fadeOut(tween(420))) {
                 HiddenScene(onAbout = {
                     if (launch.destination == Destination.Scene) launch.destination = Destination.About
+                }, onLedger = {
+                    if (launch.destination == Destination.Scene) launch.destination = Destination.Ledger
                 }) {
                     if (launch.destination == Destination.Scene) launch.destination = Destination.Workspace
                 }
