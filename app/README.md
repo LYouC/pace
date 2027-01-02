@@ -13,7 +13,7 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 
 ## 隐境
 
-在「设置 → 工作台 → 隐境」完成试用后，下次普通启动先显示风景。从最近任务划走后重开、系统回收进程后重建都会重新显示。工作台正常切换应用、锁屏和旋转不打断使用，通知仍可直达任务。隐境不提供身份验证。[日记](src/main/java/com/pace/app/feature/diary/README.md)单独限制截屏和最近任务预览，离开前台需重新进入。
+在「设置 → 工作台 → 隐境」完成试用后，下次普通启动先显示风景。任务、日记和记账的手势见[首次使用说明](../README.md#第一次使用)。从最近任务划走后重开、系统回收进程后重建都会重新显示。工作台正常切换应用、锁屏和旋转不打断使用，通知仍可直达任务。隐境不提供身份验证。[日记](src/main/java/com/pace/app/feature/diary/README.md)单独限制截屏和最近任务预览，离开前台需重新进入。
 
 [本机记账](src/main/java/com/pace/app/feature/ledger/README.md)从启动风景的花心或月影向右平拖进入，后台恢复保留页面。独立使用 `ledger.db`，无需配置模型即可使用手动记账和本地统计。
 
@@ -60,7 +60,14 @@ Android Studio 打开工程根目录，使用 Android 17 SDK 和 Gradle Wrapper�
 [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\path\to\pace-release.jks')) | Set-Clipboard
 ```
 
-[发布工作流](../.github/workflows/release-apk.yml)在收到 `v*` 标签时运行。它把密钥库解码到运行器的临时文件，使用现有 Release 签名配置构建并验签，然后上传 `pace.apk`。缺少任一签名 Secret 会终止发布。打标签的命令见[项目首页](../README.md#发布-apk)。
+更新 `versionName` 并递增 `versionCode`，核对 APK 后提交。以下以 `v1.0.0` 为例，标签应与本次构建的版本名一致。
+
+```sh
+git tag -a v1.0.0 -m "pace 1.0.0"
+git push --atomic origin main refs/tags/v1.0.0
+```
+
+[发布工作流](../.github/workflows/release-apk.yml)在收到 `v*` 标签时运行。它把密钥库解码到运行器的临时文件，使用现有 Release 签名配置构建并验签，然后上传 `pace.apk`。缺少任一签名 Secret 会终止发布。在 [Actions](https://github.com/LYouC/pace/actions/workflows/release-apk.yml) 查看进度，发布成功后核对[首页下载链接](../README.md)指向的版本和附件。
 
 如标签已推送但没有运行记录，在 GitHub 的 **Actions → 发布 Android APK → Run workflow** 中选择 `main`，填写已有标签。工作流会检出该标签对应的提交并构建。
 
