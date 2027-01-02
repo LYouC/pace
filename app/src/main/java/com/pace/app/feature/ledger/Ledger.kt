@@ -98,11 +98,29 @@ internal data class Ledger(
         return copy(items = items - id)
     }
 
+    // Removing a label can reassign a category or detach tags while an editor is open.
+    fun onlyLinksChanged(original: Item, current: Item): Boolean =
+        original.copy(
+            category = if (original.category in labels) original.category else current.category,
+            tags = original.tags.intersect(labels.keys),
+        ) == current
+
+    fun requireUnchanged(original: Item) {
+        require(items[original.id]?.let { onlyLinksChanged(original, it) } == true) {
+            "这笔账已经变更，请关闭后重新打开"
+        }
+    }
+
     fun merge(ids: Set<String>, title: String?): Ledger {
         require(ids.size >= 2) { "合并至少需要两笔" }
         val rows = ids.map { items[it] ?: errorMissing() }
         val first = rows.first()
         require(rows.all { income(it) == income(first) }) { "不能合并收入和支出" }
+        calibration?.let {
+            val cutoff = OffsetDateTime.parse(it.happened).toInstant()
+            val later = first.time.toInstant() > cutoff
+            require(rows.all { (it.time.toInstant() > cutoff) == later }) { "校正前后的账目请分别合并，以免改变余额" }
+        }
         return copy(items = items - ids).save(first.copy(
             title = title ?: first.title,
             amount = rows.sumOf { it.amount },

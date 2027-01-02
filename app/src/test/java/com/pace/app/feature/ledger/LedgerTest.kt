@@ -54,6 +54,28 @@ class LedgerTest {
         assertEquals(book, two.restore(book.changesTo(two)))
     }
 
+    @Test fun mergingCannotMoveMoneyAcrossTheCalibrationInstant() {
+        val ledger = book.save(cab).save(lunch).copy(calibration = Calibration(500000, "2027-01-17T16:00+08:00"))
+        assertTrue(runCatching { ledger.merge(linkedSetOf(cab.id, lunch.id), null) }.isFailure)
+        assertTrue(runCatching { ledger.merge(linkedSetOf(lunch.id, cab.id), null) }.isFailure)
+        val earlier = ledger.save(lunch.copy(happened = "2027-01-17T16:00+08:00"))
+        assertTrue(runCatching { earlier.merge(setOf(cab.id, lunch.id), null) }.isFailure)
+        val sameSide = ledger.save(lunch.copy(happened = "2027-01-17T16:01+08:00"))
+        assertEquals(sameSide.balance(), sameSide.merge(setOf(cab.id, lunch.id), null).balance())
+    }
+
+    @Test fun editorAcceptsOnlyCatalogSideEffectsOnItsOriginalRow() {
+        val tag = Label(name = "测试", kind = Kind.Tag)
+        val original = cab.copy(tags = setOf(tag.id))
+        val ledger = book.save(tag).save(original)
+        val moved = ledger.remove(tag.id).remove(cab.category, lunch.category)
+        moved.requireUnchanged(original)
+        val amountChanged = moved.save(moved.items.getValue(cab.id).copy(amount = 1200))
+        assertTrue(runCatching { amountChanged.requireUnchanged(original) }.isFailure)
+        assertTrue(runCatching { ledger.save(cab).requireUnchanged(original) }.isFailure)
+        assertTrue(runCatching { moved.delete(cab.id).requireUnchanged(original) }.isFailure)
+    }
+
     @Test fun organizingDoesNotLoseMoneyOrCreateDanglingReferences() {
         val tag = Label(name = "杭州", kind = Kind.Tag)
         val tagged = book.save(tag)

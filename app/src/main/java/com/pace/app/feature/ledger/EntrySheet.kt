@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -20,6 +21,9 @@ import androidx.compose.ui.unit.sp
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.serialization.json.Json
+
+private val itemSaver = Saver<Item, String>(save = { Json.encodeToString(it) }, restore = { Json.decodeFromString(it) })
 
 @Composable
 internal fun EntrySheet(
@@ -27,6 +31,7 @@ internal fun EntrySheet(
     managing: Boolean, manage: () -> Unit, close: () -> Unit,
 ) {
     val initial = remember(managing) { book }
+    val original = old?.let { rememberSaveable(saver = itemSaver) { it } }
     val now = rememberSaveable { model.calendar.now() }
     var day by rememberSaveable { mutableStateOf(old?.day ?: selected ?: today) }
     var time by rememberSaveable { mutableStateOf(old?.time?.toLocalTime() ?: now.toLocalTime()) }
@@ -63,6 +68,7 @@ internal fun EntrySheet(
         val happened = if (old != null && old.day == day && time == old.time.toLocalTime()) old.happened
             else day.atTime(time).atZone(now.zone).toOffsetDateTime().toString()
         model.edit(initial, close) {
+            original?.let(::requireUnchanged)
             save(Item(old?.id ?: newId(), value, happened, category, title.trim(), note.trim(), tags))
         }
     }
@@ -146,7 +152,10 @@ internal fun EntrySheet(
         Button({ more = false }, Modifier.fillMaxWidth()) { Text("完成") }
     }
     if (delete && old != null) ConfirmDelete("删除这笔${initial.title(old)}？", { delete = false }) {
-        model.edit(initial, close) { delete(old.id) }
+        model.edit(initial, close) {
+            requireUnchanged(requireNotNull(original))
+            delete(old.id)
+        }
     }
 }
 

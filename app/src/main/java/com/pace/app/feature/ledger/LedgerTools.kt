@@ -57,7 +57,7 @@ internal class LedgerTools(private val base: Ledger, private val now: ZonedDateT
             type=add 新增，必填 amount（正数元字符串）、kind（支出或收入）、category（已有同方向分类名）。
             选填 title、date（YYYY-MM-DD）、time（HH:mm）、note、tags（标签名数组，可创建）。
             edit 修改，必填从 details 查到的 id，只填要改的字段，空字符串清空备注，[] 清空标签。delete 删除，必填 id。
-            merge 合并，ids 数组首笔保留分类和时间，同方向金额相加，可指定 title。
+            merge 合并，ids 数组首笔保留分类和时间，同方向金额相加，不可跨越余额校正时刻，可指定 title。
             createLabel 新建，填 kind（收入、支出或标签）和 name。renameLabel 填 catalog 返回的 id 和新 name。
             removeLabel 删除标签或分类，填 id，在用分类需填转入分类 ID transfer。
             示例 {"actions":[{"type":"add","amount":"28.00","kind":"支出","category":"餐饮","title":"午饭"}]}
@@ -120,7 +120,10 @@ internal class LedgerTools(private val base: Ledger, private val now: ZonedDateT
         require(batch.actions.isNotEmpty()) { "缺少要执行的操作" }
         val result = batch.actions.fold(base) { ledger, action -> ledger.perform(action) }
         book = result
-        return buildJsonObject { put("staged", receipt(base, result)) }
+        return buildJsonObject {
+            put("staged", true)
+            put("count", batch.actions.size)
+        }
     }
 
     private fun Ledger.perform(a: Action): Ledger {
@@ -179,8 +182,13 @@ internal class LedgerTools(private val base: Ledger, private val now: ZonedDateT
 internal fun receipt(base: Ledger, next: Ledger): String {
     val diff = base.changesTo(next)
     return buildList {
+        var reassigned = 0
         diff.items.after.values.forEach { row ->
             val old = diff.items.before[row.id]
+            if (old != null && next.onlyLinksChanged(old, row)) {
+                reassigned++
+                return@forEach
+            }
             val verb = if (old == null) "已记" else "已修改"
             val note = if (row.note.isEmpty()) "" else " · ${row.note}"
             val tags = row.tags.joinToString("") { " #${next.labels.getValue(it).name}" }
@@ -193,5 +201,6 @@ internal fun receipt(base: Ledger, next: Ledger): String {
             add(if (old == null) "已新增${it.kind.title}  ${it.name}" else "已更名  ${old.name} → ${it.name}")
         }
         (diff.labels.before - next.labels.keys).values.forEach { add("已移除${it.kind.title}  ${it.name}") }
+        if (reassigned > 0) add("已更新 $reassigned 笔流水的分类或标签")
     }.joinToString("\n")
 }

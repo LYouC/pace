@@ -56,9 +56,14 @@ internal suspend fun respond(
     }
     val result = when {
         next != base -> receipt(base, next)
-        answer.isBlank() || Regex("已(记|入账|保存|修改|删除|合并|新增|添加|更新)").containsMatchIn(answer) ->
+        answer.isBlank() || claimsWrite.containsMatchIn(answer) ->
             throw ModelFailure("没有可保存的变更")
         else -> answer
     }
     return LedgerReply(next, Turn(session = session, sent = now.toOffsetDateTime().toString(), question = text, answer = result))
 }
+
+// A model's completion is never evidence that a tool actually wrote to Room.
+private val claimsWrite = Regex(
+    """已(?:经)?(?:帮你|为你)?(?:记(?!录)|入账|保存|修改|删除|合并|新增|添加|更新)|(?:记账|保存|入账)成功"""
+)
