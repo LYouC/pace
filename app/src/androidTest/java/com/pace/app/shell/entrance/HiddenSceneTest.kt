@@ -26,6 +26,7 @@ import java.time.LocalTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,9 +50,12 @@ class HiddenSceneTest {
         app.preferences.setHiddenScene(original)
     }
 
-    private fun find(vararg labels: String): AccessibilityNodeInfo? {
+    private fun find(vararg labels: String, button: Boolean = false): AccessibilityNodeInfo? {
         fun AccessibilityNodeInfo.match(): AccessibilityNodeInfo? {
-            if (isVisibleToUser && labels.any { text?.toString() == it || contentDescription?.toString() == it }) return this
+            if (isVisibleToUser && labels.any { text?.toString() == it || contentDescription?.toString() == it }) {
+                if (!button) return this
+                generateSequence(this) { it.parent }.firstOrNull { it.isClickable || it.isSelected }?.let { return it }
+            }
             return (0 until childCount).firstNotNullOfOrNull { getChild(it)?.match() }
         }
         automation.clearCache()
@@ -259,6 +263,28 @@ class HiddenSceneTest {
         launch(enabled = false)
         await("设置")
         assertNull(find("晴风草甸", "湖上月色"))
+    }
+
+    @Test
+    fun workspaceKeepsFourButtonsInPlaceAcrossTabs() {
+        fun bottomBar() = listOf("今日任务", "所有任务", "设置", "打开 Agent 对话").associateWith { label ->
+            val button = checkNotNull(find(label, button = true)) { "底栏缺少「$label」" }
+            Rect().also(button::getBoundsInScreen)
+        }
+
+        launch(enabled = false)
+        await("打开 Agent 对话")
+        val initial = bottomBar()
+        click("所有任务")
+        await("搜索任务")
+        assertEquals(initial, bottomBar())
+        click("设置")
+        await("工作台")
+        assertEquals(initial, bottomBar())
+        click("打开 Agent 对话")
+        click("关闭 Agent 对话")
+        await("工作台")
+        assertEquals(initial, bottomBar())
     }
 
     @Test

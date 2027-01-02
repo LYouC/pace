@@ -228,7 +228,7 @@ private fun WorkspaceContent(
         taskListManagement.clear()
     }
     val taskPage = currentPage == MainPage.Today || currentPage == MainPage.Tasks
-    val launcherVisible = taskPage && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    val launcherVisible = currentPage != null && WindowInsets.ime.getBottom(LocalDensity.current) == 0
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var restoreLauncher by rememberSaveable { mutableStateOf(false) }
     val launcherFocus = remember { FocusRequester() }
@@ -524,7 +524,7 @@ private fun WorkspaceContent(
             }, Modifier.widthIn(max = 560.dp).focusRequester(launcherFocus)) { sheetOpen = true }
         }
     }
-    if (taskPage && sheetOpen && agent != null) {
+    if (currentPage != null && sheetOpen && agent != null) {
         AgentSheet(
             agent = agent,
             zone = state.zone,

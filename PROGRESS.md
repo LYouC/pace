@@ -1,5 +1,10 @@
 # 当前断点
 
+[任务工作区](app/src/main/java/com/pace/app/feature/task/ui/README.md)三个主页的底栏已统一。切到设置页时四个按钮保持原位，可打开现有任务对话，关闭后仍在设置页。未增加通过对话修改设置的能力。
+
+- Debug 与测试 APK 构建通过，任务展示和详情草稿 9 项 JVM 测试通过。API 37 常规屏通过底栏、模型设置弹窗、启动和提醒跳转 4 项界面测试。未改 Agent 模块，未运行 Agent 测试。
+- 底栏用例在旧版复现了设置页缺少对话入口。修复后在常规浅色和 320 dp 深色、1.5 倍字号下均通过，已对照截图并在设置页验证拖出、停靠和键盘避让。
+
 v0.14.0（12）本机日记开发和发布构建已完成。见[模块说明](app/src/main/java/com/pace/app/feature/diary/README.md)和[发布流程](app/README.md#github-actions-发布)。
 
 - 本地 Release 未签名 APK 已用 aapt 核对包名 com.pace.app、版本 0.14.0（12）、最低及目标 API 37。正式签名、验签和上传由标签工作流执行。
