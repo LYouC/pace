@@ -11,11 +11,7 @@ internal val LocalDate.monthDay get() = "${monthValue}月${dayOfMonth}日"
 internal val LocalDate.fullDate get() = "${year}年$monthDay"
 internal val diaryTime: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
-internal fun LocalDate.heading(today: LocalDate) = when {
-    this == today -> "今天"
-    year == today.year -> monthDay
-    else -> fullDate
-}
+internal val YearMonth.heading get() = "${year}年${monthValue}月"
 
 internal fun YearMonth.selection(written: Set<LocalDate>): LocalDate =
     (lengthOfMonth() downTo 1).firstOrNull { atDay(it) in written }?.let(::atDay) ?: atDay(1)

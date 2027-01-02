@@ -47,7 +47,7 @@ internal fun MonthPage(
     val month = YearMonth.from(selected)
     val records = days[selected].orEmpty()
     Column(Modifier.fillMaxSize()) {
-        CalendarToolbar("${month.year}年${month.monthValue}月", false, back,
+        CalendarToolbar(month.heading, false, back,
             change = { model.month(month.plusMonths(it).selection(days.keys)) },
             toggle = { model.year(month.year) }, today = { model.month(today) })
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 24.dp, start = 16.dp, end = 16.dp)) {

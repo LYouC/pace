@@ -13,9 +13,8 @@ class DiaryCalendarTest {
         assertEquals(6, YearMonth.of(2026, 5).weeks(emptySet()).size)
         val today = LocalDate.of(2027, 1, 1)
         assertEquals("周五", today.weekday)
-        assertEquals("今天", today.heading(today))
-        assertEquals("1月2日", today.plusDays(1).heading(today))
-        assertEquals("2026年12月31日", today.minusDays(1).heading(today))
+        assertEquals("2027年1月", YearMonth.from(today).heading)
+        assertEquals("2026年12月", YearMonth.from(today.minusDays(1)).heading)
     }
 
     @Test fun choosesLatestAndJoinsOnlyNeighboursInTheSameWeekAndMonth() {

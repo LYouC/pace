@@ -3,7 +3,6 @@ package com.pace.app.feature.diary
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -22,12 +21,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pace.app.core.designsystem.Landscape
 import com.pace.app.core.designsystem.LocalDarkTheme
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -189,13 +191,15 @@ private fun HomePage(
         if (index.entries.isEmpty() && drafts.isEmpty()) {
             item { Text("点右上角的笔，写下第一句。", Modifier.padding(vertical = 40.dp), color = colors.onSurfaceVariant) }
         }
+        var previousMonth: YearMonth? = null
         for ((day, records) in index.days) {
-            item("day-$day") {
-                Row(Modifier.padding(start = 2.dp, top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(day.heading(today), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
-                    if (day != today) Text(day.weekday, Modifier.padding(start = 10.dp), fontSize = 14.sp,
-                        color = colors.onSurfaceVariant)
+            val month = YearMonth.from(day)
+            if (month != previousMonth) {
+                item("month-$month") {
+                    Text(month.heading, Modifier.fillMaxWidth().padding(top = 12.dp),
+                        textAlign = TextAlign.Center, fontSize = 14.sp, color = colors.onSurfaceVariant)
                 }
+                previousMonth = month
             }
             diaryCards(records, model::read)
         }
@@ -204,16 +208,28 @@ private fun HomePage(
 
 internal fun LazyListScope.diaryCards(entries: List<DiarySummary>, read: (Long) -> Unit) {
     items(entries, key = { it.id }) { entry ->
-        Surface(onClick = { read(entry.id) }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).animateItem(),
+        Surface(onClick = { read(entry.id) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).animateItem(),
             shape = MaterialTheme.shapes.medium) {
-            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(entry.time.format(diaryTime), fontSize = 14.sp, lineHeight = 24.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (entry.title.isNotBlank()) Text(entry.title, fontSize = 17.sp, lineHeight = 24.sp,
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 10.dp).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.widthIn(min = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(entry.day.dayOfMonth.toString().padStart(2, '0'), fontSize = 22.sp, lineHeight = 26.sp,
+                        fontWeight = FontWeight.Medium)
+                    Text(entry.day.weekday, fontSize = 13.sp, lineHeight = 18.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(entry.time.format(diaryTime), fontSize = 12.sp, lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                VerticalDivider(thickness = Dp.Hairline)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val hasTitle = entry.title.isNotBlank()
+                    if (hasTitle) Text(entry.title, fontSize = 16.sp, lineHeight = 23.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(entry.preview.trimStart(), fontSize = 15.sp, lineHeight = 25.sp,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(entry.preview.trimStart(), fontSize = 15.sp, lineHeight = 22.sp,
+                        maxLines = if (hasTitle) 2 else 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
