@@ -6,4 +6,4 @@ pace 面向 Android 17，是一款本地优先的个人生活助手。三个工�
 - [日记](app/src/main/java/com/pace/app/feature/diary/README.md)支持多篇记录、草稿续写、日历回看与补写，摘要卡片显示日期、星期和时间。
 - [记账](app/src/main/java/com/pace/app/feature/ledger/README.md)支持手动或对话记账、分类与标签、余额校正、月度统计和对话撤销。
 
-[项目首页](README.md)已整理三项功能的用法、隐境入口和数据边界。下一步从 v0.15.0（13）升级至 v1.0.0，按[发布说明](app/README.md#github-actions-发布)核对安装包、标签与下载入口。未结项见[断点](PROGRESS.md)。
+当前发布基线为 v1.0.0（14）。[项目首页](README.md)介绍三项功能的用法、隐境入口和数据边界。签名和分发见[发布说明](app/README.md#github-actions-发布)，覆盖安装见[验证指南](docs/TESTING.md#验收)，未结项见[断点](PROGRESS.md)。

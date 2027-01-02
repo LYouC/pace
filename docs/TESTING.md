@@ -34,7 +34,9 @@
 
 升级构建工具或 Compose BOM 时，核对 Gradle 实际解析的编译器和界面库版本，验证 Debug、Release 构建和 Lint，并在 API 37 回归检查已有工作区、会话和主要页面。
 
-GitHub 试用分发由 `v*` 标签触发。打标签前核对 APK 的 `versionName` 与标签去掉 `v` 后的版本一致，`versionCode` 高于上一版。使用仓库签名 Secrets 构建并验签，验收时核对 Release 的 `pace.apk` 和首页下载入口。配置见[发布说明](../app/README.md#github-actions-发布)。
+GitHub 正式发布由 `v*` 标签触发。打标签前核对 APK 的 `versionName` 与标签去掉 `v` 后的版本一致，`versionCode` 高于上一版。使用仓库签名 Secrets 构建并验签，验收时核对 Release 的 `pace.apk` 和首页下载入口。配置见[发布说明](../app/README.md#github-actions-发布)。
+
+`v1.0.0` 安装版本号为 14。由 `v0.15.0` 覆盖时检查任务、日记、账本、会话和隐境偏好保留。按[首页指引](../README.md#第一次使用)核对三个入口，用 DiaryCardTest 检查日记首页与月历共用卡片的日期、星期、时间和摘要行数。
 
 `v0.15.0` 安装版本号为 13。由 `v0.14.0` 覆盖时核对任务、日记、会话和全局设置保留。验证隐境右拖、冷启动、后台恢复、断网补记和记账会话撤销。正式包由标签工作流签名、验签并上传。
 
