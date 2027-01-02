@@ -10,6 +10,7 @@
 | 提醒 | ReminderTest、CalendarReminderTest | CalendarStoreTest、ReminderNotificationTest。隔离模拟器先授予日历读写权限，核对 CalendarStoreTest 没有跳过 |
 | 入口、更新 | GitHubUpdatesTest | HiddenSceneTest、AppUpdateTest、PreferencesTest |
 | 本机日记 | DiaryCalendarTest、GreetingTest、PackageBoundaryTest | DiaryDatabaseTest、HiddenSceneTest，另见[模块验收](../app/src/main/java/com/pace/app/feature/diary/README.md) |
+| 本机记账 | LedgerTest、PackageBoundaryTest | LedgerDatabaseTest，另见[记账验收](../app/src/main/java/com/pace/app/feature/ledger/README.md) |
 | Agent 及其模型传输改动 | AgentProtocolTest、FakeModelTransportTest | AgentRecoveryTest、ReplyMarkdownTest、ConversationLayoutTest |
 
 仅修改文档时检查路径和指令。公共能力变更要核对实际调用方。仅改动 Agent 模块时运行 Agent 测试。真实服务用例需明确开启，默认跳过。涉及整个工程及 Agent 的迁移，先测基线，再运行 Debug、Release、测试 APK、Lint、全量离线 JVM 与设备测试。记录失败、跳过和未覆盖的检查，不能用编译通过替代运行结果。

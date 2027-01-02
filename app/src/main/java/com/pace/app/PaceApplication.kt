@@ -13,6 +13,7 @@ import com.pace.app.core.preferences.AppPreferences
 import com.pace.app.core.preferences.ThemeMode
 import com.pace.app.core.time.DeviceCalendar
 import com.pace.app.feature.diary.DiaryDatabase
+import com.pace.app.feature.ledger.LedgerDatabase
 import com.pace.app.feature.task.agent.AgentCoordinator
 import com.pace.app.feature.task.agent.FakeModelTransport
 import com.pace.app.feature.task.data.PaceDatabase
@@ -46,6 +47,9 @@ class PaceApplication : Application() {
         Room.databaseBuilder(this, DiaryDatabase::class.java, "diary.db").build().diary()
     }
     internal val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val ledger by lazy {
+        Room.databaseBuilder(this, LedgerDatabase::class.java, "ledger.db").build()
+    }
     private val storage by lazy { RoomWorkspace(database, background) }
     internal val reminderNotifications by lazy {
         ReminderNotifications(this, workspace, calendar, background, startedAt, workbench::consumeNotificationPrompt)
